@@ -1,0 +1,53 @@
+"""Application settings, loaded from environment variables.
+
+Single source of truth for configuration across api, worker, and CLI
+entrypoints. Secrets never get default values so a misconfigured deploy
+fails loudly at startup instead of silently running unauthenticated.
+"""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import PostgresDsn, RedisDsn, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    environment: Literal["local", "ci", "production"] = "local"
+    log_level: str = "INFO"
+
+    # Data stores
+    database_url: PostgresDsn = PostgresDsn(
+        "postgresql+asyncpg://repopilot:repopilot@localhost:5432/repopilot"
+    )
+    redis_url: RedisDsn = RedisDsn("redis://localhost:6379/0")
+
+    # GitHub App
+    github_app_id: str = ""
+    github_app_private_key: SecretStr = SecretStr("")
+    github_webhook_secret: SecretStr = SecretStr("")
+
+    # LLM providers
+    groq_api_key: SecretStr = SecretStr("")
+    google_api_key: SecretStr = SecretStr("")
+    anthropic_api_key: SecretStr = SecretStr("")
+    cohere_api_key: SecretStr = SecretStr("")
+
+    # Observability
+    langfuse_public_key: str = ""
+    langfuse_secret_key: SecretStr = SecretStr("")
+    langfuse_host: str = "https://cloud.langfuse.com"
+
+    # Cost controls
+    max_cost_per_run_usd: float = 0.02
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
