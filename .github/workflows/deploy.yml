@@ -1,0 +1,46 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  # Vercel auto-deploys apps/web via its Git integration; this job covers
+  # the backend (api + worker) on Railway. Configure RAILWAY_TOKEN and the
+  # two service IDs as repo secrets after `railway link`.
+  backend:
+    runs-on: ubuntu-latest
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy api
+        run: npx -y @railway/cli@latest up --service ${{ secrets.RAILWAY_API_SERVICE_ID }} --ci
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+      - name: Deploy worker
+        run: npx -y @railway/cli@latest up --service ${{ secrets.RAILWAY_WORKER_SERVICE_ID }} --ci
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  migrate:
+    runs-on: ubuntu-latest
+    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
+    needs: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          version: "0.11.3"
+
+      - name: Sync
+        run: uv sync --all-packages
+
+      - name: Run migrations against Neon
+        run: uv run alembic upgrade head
+        working-directory: packages/core
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
