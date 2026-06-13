@@ -1,10 +1,14 @@
 // Server-side API client. The FastAPI base URL never reaches the browser;
-// client components go through /api/proxy/* instead.
+// client components go through /api/proxy/* instead. Server components call
+// this directly and must present the internal key the gate expects.
 
 const API_URL = process.env.API_URL ?? "http://localhost:8000";
+const INTERNAL_KEY = process.env.INTERNAL_API_KEY ?? "";
 
 async function get<T>(path: string): Promise<T> {
-  const res = await fetch(`${API_URL}${path}`, { cache: "no-store" });
+  const headers: Record<string, string> = {};
+  if (INTERNAL_KEY) headers["x-internal-key"] = INTERNAL_KEY;
+  const res = await fetch(`${API_URL}${path}`, { cache: "no-store", headers });
   if (!res.ok) throw new Error(`API ${path} → ${res.status}`);
   return res.json() as Promise<T>;
 }
