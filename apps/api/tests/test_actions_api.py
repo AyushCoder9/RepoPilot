@@ -16,8 +16,8 @@ from repopilot_core.settings import get_settings
 def client(
     session_factory: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
 ) -> TestClient:
-    # No GitHub App configured → approve records feedback without executing.
-    monkeypatch.delenv("GITHUB_APP_ID", raising=False)
+    # Force empty app id so approve skips execution even when .env has a real key.
+    monkeypatch.setenv("GITHUB_APP_ID", "")
     get_settings.cache_clear()
 
     async def override_db() -> AsyncIterator[AsyncSession]:
