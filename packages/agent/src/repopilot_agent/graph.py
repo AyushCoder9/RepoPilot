@@ -16,6 +16,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+import structlog
 from langgraph.graph import END, START, StateGraph
 
 from repopilot_agent.guardrails.output import guardrail_review
@@ -37,6 +38,15 @@ NODE_TIMEOUT_S = 60
 
 MODELS_CONFIG_PATH = Path(__file__).parent / "config" / "models.yaml"
 
+# Critical nodes must succeed — a failure here means we have no trustworthy
+# triage and the whole run should fail (and, on the webhook path, be retried
+# by arq). Everything else is enrichment: a transient outage (e.g. a free-tier
+# rate limit on the per-candidate duplicate_check) degrades that one signal
+# rather than discarding an otherwise-good classification.
+CRITICAL_NODES = frozenset({"ingest_sanitize", "classify"})
+
+logger = structlog.get_logger()
+
 NodeFn = Callable[[TriageState, NodeDeps], Awaitable[dict[str, object]]]
 
 
@@ -45,10 +55,21 @@ def make_router(providers: dict[str, ChatProvider]) -> LLMRouter:
 
 
 def _wrap(fn: NodeFn, deps: NodeDeps) -> Any:
-    async def run(state: TriageState) -> dict[str, Any]:
-        return await asyncio.wait_for(fn(state, deps), timeout=NODE_TIMEOUT_S)
+    name = fn.__name__
+    critical = name in CRITICAL_NODES
 
-    run.__name__ = fn.__name__
+    async def run(state: TriageState) -> dict[str, Any]:
+        try:
+            return await asyncio.wait_for(fn(state, deps), timeout=NODE_TIMEOUT_S)
+        except Exception as exc:
+            if critical:
+                raise
+            # Enrichment node failed — record it as a flag and continue with
+            # this signal empty. The run still produces a classification.
+            logger.warning("node.degraded", node=name, error=repr(exc))
+            return {"guardrail_flags": [f"{name}_unavailable"]}
+
+    run.__name__ = name
     return run
 
 
