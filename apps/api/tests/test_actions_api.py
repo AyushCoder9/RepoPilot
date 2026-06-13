@@ -18,6 +18,8 @@ def client(
 ) -> TestClient:
     # Force empty app id so approve skips execution even when .env has a real key.
     monkeypatch.setenv("GITHUB_APP_ID", "")
+    # Open the BFF gate for business-logic tests (gate is covered separately).
+    monkeypatch.setenv("INTERNAL_API_KEY", "")
     get_settings.cache_clear()
 
     async def override_db() -> AsyncIterator[AsyncSession]:
