@@ -33,6 +33,10 @@ class Settings(BaseSettings):
     github_app_private_key: SecretStr = SecretStr("")
     github_webhook_secret: SecretStr = SecretStr("")
 
+    # Internal API key — shared secret the Next.js BFF presents on every
+    # dashboard request. When set, the API rejects unauthenticated callers.
+    internal_api_key: SecretStr = SecretStr("")
+
     # LLM providers
     groq_api_key: SecretStr = SecretStr("")
     google_api_key: SecretStr = SecretStr("")
