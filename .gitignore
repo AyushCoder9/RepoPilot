@@ -16,6 +16,11 @@ out/
 *.tsbuildinfo
 .pnpm-store/
 
+# Playwright
+test-results/
+playwright-report/
+.playwright/
+
 # Env & secrets
 .env
 .env.*

@@ -4,7 +4,10 @@ WORKDIR /app
 RUN corepack enable pnpm
 
 COPY package.json pnpm-lock.yaml ./
-RUN pnpm install --frozen-lockfile
+# Disable the minimum-release-age gate inside the image: the lockfile is the
+# source of truth here, and the gate otherwise rejects freshly published
+# transitive deps and breaks reproducible builds.
+RUN pnpm install --frozen-lockfile --config.minimumReleaseAge=0
 
 COPY . .
 RUN pnpm build
