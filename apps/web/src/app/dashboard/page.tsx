@@ -28,7 +28,9 @@ export default async function OverviewPage() {
   return (
     <div className="fade-up space-y-8">
       <div className="flex items-end justify-between">
-        <h1 className="text-xl font-semibold tracking-tight">Overview</h1>
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Overview
+        </h1>
         {data.pending_actions > 0 ? (
           <Link
             href="/dashboard/inbox"

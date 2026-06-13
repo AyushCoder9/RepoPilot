@@ -16,7 +16,9 @@ export default async function RunsPage() {
 
   return (
     <div className="fade-up space-y-6">
-      <h1 className="text-xl font-semibold tracking-tight">Triage runs</h1>
+      <h1 className="font-display text-xl font-semibold tracking-tight">
+        Triage runs
+      </h1>
       {runs.length === 0 ? (
         <Empty
           title="No runs yet"

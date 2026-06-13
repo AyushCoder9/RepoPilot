@@ -11,7 +11,7 @@ import {
   YAxis,
 } from "recharts";
 import type { Overview } from "@/lib/api";
-import { Card, Empty } from "@/components/ui";
+import { Card, Empty, Skeleton } from "@/components/ui";
 
 export default function AnalyticsPage() {
   const [data, setData] = useState<Overview | null | undefined>(undefined);
@@ -24,7 +24,17 @@ export default function AnalyticsPage() {
   }, []);
 
   if (data === undefined)
-    return <p className="font-mono text-sm text-ink-dim">loading…</p>;
+    return (
+      <div className="fade-up space-y-6">
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Analytics
+        </h1>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-72 w-full" />
+          <Skeleton className="h-72 w-full" />
+        </div>
+      </div>
+    );
   if (data === null)
     return (
       <Empty title="API unreachable" body="Start the backend and refresh." />
@@ -43,7 +53,9 @@ export default function AnalyticsPage() {
 
   return (
     <div className="fade-up space-y-6">
-      <h1 className="text-xl font-semibold tracking-tight">Analytics</h1>
+      <h1 className="font-display text-xl font-semibold tracking-tight">
+        Analytics
+      </h1>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
           <h2 className="text-sm font-medium">Classification distribution</h2>
@@ -53,29 +65,29 @@ export default function AnalyticsPage() {
             <div className="mt-4 h-64">
               <ResponsiveContainer>
                 <BarChart data={classData}>
-                  <CartesianGrid stroke="#232328" vertical={false} />
+                  <CartesianGrid stroke="#242a24" vertical={false} />
                   <XAxis
                     dataKey="name"
-                    stroke="#5c5c66"
+                    stroke="#5e665e"
                     fontSize={11}
                     tickLine={false}
                   />
                   <YAxis
-                    stroke="#5c5c66"
+                    stroke="#5e665e"
                     fontSize={11}
                     tickLine={false}
                     allowDecimals={false}
                   />
                   <Tooltip
                     contentStyle={{
-                      background: "#18181b",
-                      border: "1px solid #232328",
+                      background: "#121512",
+                      border: "1px solid #242a24",
                       borderRadius: 8,
                       fontSize: 12,
                     }}
-                    cursor={{ fill: "rgba(110,110,247,0.06)" }}
+                    cursor={{ fill: "rgba(182,255,60,0.08)" }}
                   />
-                  <Bar dataKey="count" fill="#6e6ef7" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" fill="#b6ff3c" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -92,36 +104,36 @@ export default function AnalyticsPage() {
             <div className="mt-4 h-64">
               <ResponsiveContainer>
                 <BarChart data={approvalData}>
-                  <CartesianGrid stroke="#232328" vertical={false} />
+                  <CartesianGrid stroke="#242a24" vertical={false} />
                   <XAxis
                     dataKey="name"
-                    stroke="#5c5c66"
+                    stroke="#5e665e"
                     fontSize={11}
                     tickLine={false}
                   />
                   <YAxis
-                    stroke="#5c5c66"
+                    stroke="#5e665e"
                     fontSize={11}
                     tickLine={false}
                     allowDecimals={false}
                   />
                   <Tooltip
                     contentStyle={{
-                      background: "#18181b",
-                      border: "1px solid #232328",
+                      background: "#121512",
+                      border: "1px solid #242a24",
                       borderRadius: 8,
                       fontSize: 12,
                     }}
-                    cursor={{ fill: "rgba(110,110,247,0.06)" }}
+                    cursor={{ fill: "rgba(182,255,60,0.08)" }}
                   />
                   <Bar
                     dataKey="approved"
-                    fill="#3dd68c"
+                    fill="#b6ff3c"
                     radius={[4, 4, 0, 0]}
                   />
                   <Bar
                     dataKey="rejected"
-                    fill="#f06a6a"
+                    fill="#ff5c5c"
                     radius={[4, 4, 0, 0]}
                   />
                 </BarChart>

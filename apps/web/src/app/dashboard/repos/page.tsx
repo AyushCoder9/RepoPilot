@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { RepoOut } from "@/lib/api";
-import { Card, Empty } from "@/components/ui";
+import { Card, Empty, SkeletonList } from "@/components/ui";
 
 const LEVELS = [
   {
@@ -51,11 +51,20 @@ export default function ReposPage() {
   }
 
   if (repos === null)
-    return <p className="font-mono text-sm text-ink-dim">loading…</p>;
+    return (
+      <div className="fade-up space-y-6">
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Repositories
+        </h1>
+        <SkeletonList rows={3} />
+      </div>
+    );
 
   return (
     <div className="fade-up space-y-6">
-      <h1 className="text-xl font-semibold tracking-tight">Repositories</h1>
+      <h1 className="font-display text-xl font-semibold tracking-tight">
+        Repositories
+      </h1>
       {repos.length === 0 ? (
         <Empty
           title="No repos connected"

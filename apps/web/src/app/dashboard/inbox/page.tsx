@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import type { PendingAction } from "@/lib/api";
-import { Empty, RiskBadge } from "@/components/ui";
+import { Empty, RiskBadge, SkeletonList } from "@/components/ui";
+import { toast } from "@/components/toast";
 
 function payloadSummary(action: PendingAction): string {
   const p = action.payload;
@@ -50,7 +52,15 @@ export default function InboxPage() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ reviewer: "dashboard" }),
       });
-      if (!res.ok) setActions(prev);
+      if (!res.ok) {
+        setActions(prev);
+        toast(`Failed to ${verb} — restored`, "danger");
+      } else {
+        toast(
+          verb === "approve" ? "Approved & executed" : "Rejected",
+          verb === "approve" ? "ok" : "info",
+        );
+      }
       setBusy(false);
     },
     [actions, busy],
@@ -72,12 +82,21 @@ export default function InboxPage() {
   }, [actions, selected, review]);
 
   if (actions === null)
-    return <p className="font-mono text-sm text-ink-dim">loading…</p>;
+    return (
+      <div className="fade-up space-y-6">
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Inbox
+        </h1>
+        <SkeletonList rows={4} />
+      </div>
+    );
 
   return (
     <div className="fade-up space-y-6">
       <div className="flex items-baseline justify-between">
-        <h1 className="text-xl font-semibold tracking-tight">Inbox</h1>
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Inbox
+        </h1>
         <p className="font-mono text-xs text-ink-faint">
           j/k navigate · A approve · R reject
         </p>
@@ -90,52 +109,59 @@ export default function InboxPage() {
         />
       ) : (
         <ul className="space-y-2">
-          {actions.map((action, i) => (
-            <li
-              key={action.id}
-              onClick={() => setSelected(i)}
-              className={`cursor-pointer rounded-lg border p-4 transition-colors ${
-                i === selected
-                  ? "border-accent/60 bg-surface-2"
-                  : "border-hairline bg-surface hover:border-ink-faint/40"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-4">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="font-mono text-xs text-ink-faint">
-                    {action.repo_full_name}#{action.issue_number}
-                  </span>
-                  <span className="font-mono text-xs text-accent">
-                    {action.action_type}
-                  </span>
-                  <RiskBadge risk={action.risk} />
+          <AnimatePresence initial={false}>
+            {actions.map((action, i) => (
+              <motion.li
+                key={action.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, x: -12, height: 0, marginBottom: 0 }}
+                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                onClick={() => setSelected(i)}
+                className={`cursor-pointer rounded-lg border p-4 transition-colors ${
+                  i === selected
+                    ? "border-accent/60 bg-surface-2"
+                    : "border-hairline bg-surface hover:border-ink-faint/40"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span className="font-mono text-xs text-ink-faint">
+                      {action.repo_full_name}#{action.issue_number}
+                    </span>
+                    <span className="font-mono text-xs text-accent">
+                      {action.action_type}
+                    </span>
+                    <RiskBadge risk={action.risk} />
+                  </div>
+                  <div className="flex shrink-0 gap-2">
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        review(action.id, "approve");
+                      }}
+                      className="rounded-md border border-ok/40 px-2.5 py-1 font-mono text-xs text-ok transition-colors hover:bg-ok/10"
+                    >
+                      approve
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        review(action.id, "reject");
+                      }}
+                      className="rounded-md border border-danger/40 px-2.5 py-1 font-mono text-xs text-danger transition-colors hover:bg-danger/10"
+                    >
+                      reject
+                    </button>
+                  </div>
                 </div>
-                <div className="flex shrink-0 gap-2">
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      review(action.id, "approve");
-                    }}
-                    className="rounded-md border border-ok/40 px-2.5 py-1 font-mono text-xs text-ok transition-colors hover:bg-ok/10"
-                  >
-                    approve
-                  </button>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      review(action.id, "reject");
-                    }}
-                    className="rounded-md border border-danger/40 px-2.5 py-1 font-mono text-xs text-danger transition-colors hover:bg-danger/10"
-                  >
-                    reject
-                  </button>
-                </div>
-              </div>
-              <p className="mt-2 truncate text-sm text-ink-dim">
-                {payloadSummary(action)}
-              </p>
-            </li>
-          ))}
+                <p className="mt-2 truncate text-sm text-ink-dim">
+                  {payloadSummary(action)}
+                </p>
+              </motion.li>
+            ))}
+          </AnimatePresence>
         </ul>
       )}
     </div>

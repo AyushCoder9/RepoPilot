@@ -28,7 +28,7 @@ export default async function RunDetailPage({
     <div className="fade-up space-y-6">
       <div>
         <div className="flex items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">
+          <h1 className="font-display text-xl font-semibold tracking-tight">
             Run #{run.id}
           </h1>
           <StatusDot status={run.status} />
