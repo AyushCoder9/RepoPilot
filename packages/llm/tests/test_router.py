@@ -1,5 +1,5 @@
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from repopilot_llm.router import FakeChatProvider, LLMRouter, RouteConfig
 
@@ -7,6 +7,11 @@ from repopilot_llm.router import FakeChatProvider, LLMRouter, RouteConfig
 class _Out(BaseModel):
     answer: str
     score: float
+
+
+class _Capped(BaseModel):
+    summary: str = Field(max_length=20)
+    note: str | None = Field(default=None, max_length=10)
 
 
 def _router(provider: FakeChatProvider) -> LLMRouter:
@@ -48,6 +53,25 @@ async def test_complete_structured_strips_code_fences() -> None:
         "classify", [{"role": "user", "content": "x"}], schema=_Out
     )
     assert parsed.score == 1.0
+
+
+async def test_complete_structured_clamps_overlong_strings() -> None:
+    # Weak models overrun max_length; the parser truncates instead of crashing.
+    long = "the model rambled far past the cap with too many words here"
+    provider = FakeChatProvider(default=f'{{"summary": "{long}", "note": null}}')
+    parsed, _ = await _router(provider).complete_structured(
+        "classify", [{"role": "user", "content": "x"}], schema=_Capped
+    )
+    assert len(parsed.summary) <= 20
+    assert parsed.summary.endswith("…")
+
+
+async def test_complete_structured_clamps_optional_field() -> None:
+    provider = FakeChatProvider(default='{"summary": "fine", "note": "way too long to fit"}')
+    parsed, _ = await _router(provider).complete_structured(
+        "classify", [{"role": "user", "content": "x"}], schema=_Capped
+    )
+    assert parsed.note is not None and len(parsed.note) <= 10
 
 
 async def test_unknown_route_raises() -> None:

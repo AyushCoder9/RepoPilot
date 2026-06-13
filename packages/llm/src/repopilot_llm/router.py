@@ -41,6 +41,37 @@ class LLMResponse:
     model: str
 
 
+def _field_max_length(spec: dict[str, Any]) -> int | None:
+    """maxLength for a JSON-schema property, including Optional (anyOf) fields."""
+    if "maxLength" in spec:
+        return int(spec["maxLength"])
+    for sub in spec.get("anyOf", []):
+        if isinstance(sub, dict) and "maxLength" in sub:
+            return int(sub["maxLength"])
+    return None
+
+
+def _clamp_string_lengths(data: Any, json_schema: dict[str, Any]) -> None:
+    """Truncate string fields that exceed their schema maxLength, in place.
+
+    Walks the top-level properties of a flat structured schema; clips at a
+    word boundary near the cap with an ellipsis so the summary stays readable.
+    """
+    if not isinstance(data, dict):
+        return
+    for name, spec in json_schema.get("properties", {}).items():
+        value = data.get(name)
+        if not isinstance(value, str) or not isinstance(spec, dict):
+            continue
+        cap = _field_max_length(spec)
+        if cap is None or len(value) <= cap:
+            continue
+        head = value[: cap - 1].rstrip()
+        if " " in head:
+            head = head[: head.rfind(" ")].rstrip()
+        data[name] = f"{head}…"
+
+
 class ChatProvider(ABC):
     @abstractmethod
     async def complete(
@@ -266,7 +297,17 @@ class LLMRouter:
         cleaned = text.strip()
         if cleaned.startswith("```"):
             cleaned = cleaned.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-        parsed = schema.model_validate_json(cleaned)
+        # Weak models often overrun max_length on free-text fields (e.g. a
+        # rambling reasoning_summary). Truncate to the schema bound rather
+        # than failing the whole run — the cap exists for storage/cost, and
+        # a clipped summary is strictly better than a crashed triage.
+        try:
+            raw = json.loads(cleaned)
+        except json.JSONDecodeError:
+            parsed = schema.model_validate_json(cleaned)  # surface the real error
+        else:
+            _clamp_string_lengths(raw, json_schema)
+            parsed = schema.model_validate(raw)
         response = LLMResponse(
             text=text,
             input_tokens=input_tokens,
