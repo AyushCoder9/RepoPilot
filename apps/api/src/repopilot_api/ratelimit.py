@@ -29,9 +29,10 @@ async def _rate_limit_exceeded_handler(request: Request, exc: RateLimitExceeded)
 def make_limiter(redis_url: str | None = None) -> Limiter:
     """Build a Limiter backed by Redis in prod, in-memory otherwise."""
     if redis_url:
-        # Convert asyncpg/postgresql scheme → plain redis scheme for limits lib.
-        storage_uri = redis_url.replace("rediss://", "async+rediss://").replace(
-            "redis://", "async+redis://"
+        # limits lib uses redis-py (sync) for rediss:// — no coredis needed.
+        # Strip any existing scheme variations down to rediss:// or redis://.
+        storage_uri = redis_url.replace("async+rediss://", "rediss://").replace(
+            "async+redis://", "redis://"
         )
         return Limiter(key_func=_key_func, storage_uri=storage_uri)
     return Limiter(key_func=_key_func)
