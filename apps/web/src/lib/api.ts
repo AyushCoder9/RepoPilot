@@ -88,6 +88,68 @@ export interface Overview {
   classification_distribution: Record<string, number>;
 }
 
+export interface LatencyPercentiles {
+  p50: number;
+  p95: number;
+  p99: number;
+}
+
+export interface MetricsWindow {
+  window: string;
+  total_runs: number;
+  completed: number;
+  failed: number;
+  awaiting_review: number;
+  success_rate: number;
+  mean_cost_usd: number;
+  total_cost_usd: number;
+  mean_latency_ms: number;
+  latency_percentiles: LatencyPercentiles;
+  total_tokens: number;
+}
+
+export interface ComponentHealth {
+  name: string;
+  status: "ok" | "degraded" | "down";
+  latency_ms?: number;
+  detail?: string;
+}
+
+export interface HealthStatus {
+  status: "ok" | "degraded" | "down";
+  components: ComponentHealth[];
+  checked_at: string;
+}
+
+export interface TraceSpan {
+  node: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  cost_usd: number;
+  latency_ms: number;
+}
+
+export interface RunTrace {
+  run_id: number;
+  total_latency_ms: number;
+  total_cost_usd: number;
+  spans: TraceSpan[];
+}
+
+export interface DeadLetterItem {
+  id: number;
+  github_delivery_id: string;
+  event_type: string;
+  error: string | null;
+  received_at: string;
+}
+
+export interface DeadLetterResponse {
+  count: number;
+  items: DeadLetterItem[];
+}
+
 export const api = {
   repos: () => get<RepoOut[]>("/api/v1/repos"),
   runs: (cursor?: number) =>
@@ -97,4 +159,13 @@ export const api = {
   run: (id: number) => get<RunDetail>(`/api/v1/runs/${id}`),
   pendingActions: () => get<PendingAction[]>("/api/v1/actions/pending"),
   overview: () => get<Overview>("/api/v1/analytics/overview"),
+  observability: {
+    metrics: (window = "24h") =>
+      get<MetricsWindow>(`/api/v1/observability/metrics?window=${window}`),
+    health: () => get<HealthStatus>("/api/v1/observability/health"),
+    trace: (runId: number) =>
+      get<RunTrace>(`/api/v1/observability/traces/${runId}`),
+    deadLetter: () =>
+      get<DeadLetterResponse>("/api/v1/observability/dead-letter"),
+  },
 };

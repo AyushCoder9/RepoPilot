@@ -11,8 +11,14 @@ from typing import Any, ClassVar
 
 from arq.connections import RedisSettings
 
+from repopilot_core.logging import configure_logging
 from repopilot_core.settings import get_settings
+from repopilot_core.telemetry import init_telemetry
 from repopilot_worker.handlers import process_webhook
+
+_settings = get_settings()
+configure_logging(_settings.environment, _settings.log_level)
+init_telemetry("worker")
 
 
 async def ping(ctx: dict[str, Any]) -> str:

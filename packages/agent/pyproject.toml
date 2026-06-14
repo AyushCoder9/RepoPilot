@@ -9,7 +9,7 @@ dependencies = [
     "repopilot-retrieval",
     "repopilot-github",
     "langgraph>=0.2.50",
-    "langfuse>=2.50.0",
+    "langfuse>=2.59,<3",
     "tenacity>=9.0.0",
 ]
 

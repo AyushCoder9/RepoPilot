@@ -16,6 +16,14 @@ primary_region = "sin"
   hard_limit = 200
   soft_limit = 150
 
+[[http_service.checks]]
+  grace_period = "10s"
+  interval = "30s"
+  method = "GET"
+  path = "/readyz"
+  protocol = "http"
+  timeout = "5s"
+
 [[vm]]
   memory = "256mb"
   cpu_kind = "shared"

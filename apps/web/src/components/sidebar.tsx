@@ -17,6 +17,11 @@ const NAV = [
     "M4 5a2 2 0 012-2h9l5 5v11a2 2 0 01-2 2H6a2 2 0 01-2-2z",
   ],
   ["Analytics", "/dashboard/analytics", "M4 20V10M10 20V4M16 20v-7M22 20H2"],
+  [
+    "Observability",
+    "/dashboard/observability",
+    "M12 2a10 10 0 100 20A10 10 0 0012 2zm0 4v4l3 3",
+  ],
 ] as const;
 
 export function Sidebar() {

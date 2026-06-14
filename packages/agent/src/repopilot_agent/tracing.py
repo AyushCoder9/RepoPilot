@@ -73,5 +73,6 @@ class RunTracer:
                     },
                 )
             self._client.flush()
-        except Exception:
-            logger.warning("langfuse.record_failed", trace_id=self.trace_id)
+            logger.info("langfuse.recorded", trace_id=self.trace_id)
+        except Exception as exc:
+            logger.warning("langfuse.record_failed", trace_id=self.trace_id, error=repr(exc))

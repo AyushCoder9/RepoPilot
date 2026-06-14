@@ -1,26 +1,39 @@
-"""LLMRouter: per-node model routing with cost accounting.
+"""LLMRouter: per-node model routing with cost accounting, fallback, and circuit breaker.
 
 Each agent node declares a route name; the router maps it to a provider +
 model from YAML config (packages/agent/config/models.yaml). Cheap fast
 models handle classification; an `escalation` route exists for one retry
 of a low-confidence node with a stronger model. Every call returns exact
 token counts and dollar cost so runs can enforce a per-run cost ceiling.
+
+Reliability additions:
+- Optional fallback_provider / fallback_model per route in YAML.
+- Redis-backed CircuitBreaker: opens after N failures, routes to fallback
+  during the open window, recovers via half-open probe.
 """
 
 import json
+import time
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypeVar
 
 import httpx
+import structlog
 import yaml
 from pydantic import BaseModel
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential_jitter
 
 from repopilot_core.settings import get_settings
 
+logger = structlog.get_logger()
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
+
+# Circuit breaker config
+_CB_FAILURE_THRESHOLD = 5  # open after N consecutive failures
+_CB_COOLDOWN_SECONDS = 60  # stay open for this long
+_CB_KEY_PREFIX = "rp:cb:"  # Redis key prefix
 
 
 @dataclass
@@ -30,6 +43,8 @@ class RouteConfig:
     temperature: float
     input_cost_per_mtok: float
     output_cost_per_mtok: float
+    fallback_provider: str | None = field(default=None)
+    fallback_model: str | None = field(default=None)
 
 
 @dataclass
@@ -39,10 +54,10 @@ class LLMResponse:
     output_tokens: int
     cost_usd: float
     model: str
+    used_fallback: bool = False
 
 
 def _field_max_length(spec: dict[str, Any]) -> int | None:
-    """maxLength for a JSON-schema property, including Optional (anyOf) fields."""
     if "maxLength" in spec:
         return int(spec["maxLength"])
     for sub in spec.get("anyOf", []):
@@ -52,11 +67,6 @@ def _field_max_length(spec: dict[str, Any]) -> int | None:
 
 
 def _clamp_string_lengths(data: Any, json_schema: dict[str, Any]) -> None:
-    """Truncate string fields that exceed their schema maxLength, in place.
-
-    Walks the top-level properties of a flat structured schema; clips at a
-    word boundary near the cap with an ellipsis so the summary stays readable.
-    """
     if not isinstance(data, dict):
         return
     for name, spec in json_schema.get("properties", {}).items():
@@ -99,8 +109,6 @@ _retry = retry(
 
 
 class GroqProvider(ChatProvider):
-    """OpenAI-compatible chat completions API."""
-
     BASE_URL = "https://api.groq.com/openai/v1/chat/completions"
 
     def __init__(self) -> None:
@@ -183,8 +191,7 @@ class GeminiProvider(ChatProvider):
 
 
 class FakeChatProvider(ChatProvider):
-    """Scripted responses keyed by route hint in the first system message,
-    falling back to a default. Records every call for assertions."""
+    """Scripted responses keyed by route hint in the first system message."""
 
     def __init__(self, responses: dict[str, str] | None = None, default: str = "{}") -> None:
         self.responses = responses or {}
@@ -199,12 +206,74 @@ class FakeChatProvider(ChatProvider):
         json_schema: dict[str, Any] | None,
     ) -> tuple[str, int, int]:
         self.calls.append({"model": model, "messages": messages})
-        text = self.default
+        text_out = self.default
         for key, value in self.responses.items():
             if any(key in m["content"] for m in messages):
-                text = value
+                text_out = value
                 break
-        return text, 100, 50
+        return text_out, 100, 50
+
+
+class CircuitBreaker:
+    """Redis-backed per-provider circuit breaker.
+
+    States:
+      closed  — normal operation, tracking failure count
+      open    — provider failed N times; short-circuit to fallback
+      half-open — cooldown expired, next call is a probe
+    """
+
+    def __init__(self, provider_name: str) -> None:
+        self._name = provider_name
+        self._key_fail = f"{_CB_KEY_PREFIX}{provider_name}:failures"
+        self._key_opened = f"{_CB_KEY_PREFIX}{provider_name}:opened_at"
+        self._redis: Any | None = None
+
+    async def _get_redis(self) -> Any | None:
+        if self._redis is not None:
+            return self._redis
+        settings = get_settings()
+        if settings.environment == "local":
+            return None
+        try:
+            import redis.asyncio as aioredis
+
+            self._redis = aioredis.from_url(str(settings.redis_url), decode_responses=True)  # type: ignore[no-untyped-call]
+        except Exception:
+            pass
+        return self._redis
+
+    async def is_open(self) -> bool:
+        r = await self._get_redis()
+        if r is None:
+            return False
+        opened_at = await r.get(self._key_opened)
+        if opened_at is None:
+            return False
+        if time.time() - float(opened_at) > _CB_COOLDOWN_SECONDS:
+            # Cooldown expired — allow half-open probe
+            await r.delete(self._key_opened)
+            return False
+        return True
+
+    async def record_failure(self) -> None:
+        r = await self._get_redis()
+        if r is None:
+            return
+        count = await r.incr(self._key_fail)
+        await r.expire(self._key_fail, _CB_COOLDOWN_SECONDS * 2)
+        if int(count) >= _CB_FAILURE_THRESHOLD:
+            existing = await r.get(self._key_opened)
+            if existing is None:
+                await r.set(self._key_opened, str(time.time()), ex=_CB_COOLDOWN_SECONDS * 2)
+                logger.warning("llm.circuit_open", provider=self._name, failures=count)
+
+    async def record_success(self) -> None:
+        r = await self._get_redis()
+        if r is None:
+            return
+        await r.delete(self._key_fail)
+        await r.delete(self._key_opened)
 
 
 class LLMRouter:
@@ -215,6 +284,12 @@ class LLMRouter:
     ) -> None:
         self._routes = routes
         self._providers = providers
+        self._breakers: dict[str, CircuitBreaker] = {}
+
+    def _breaker(self, provider_name: str) -> CircuitBreaker:
+        if provider_name not in self._breakers:
+            self._breakers[provider_name] = CircuitBreaker(provider_name)
+        return self._breakers[provider_name]
 
     @classmethod
     def from_yaml(cls, path: Path, providers: dict[str, ChatProvider]) -> "LLMRouter":
@@ -226,6 +301,8 @@ class LLMRouter:
                 temperature=cfg.get("temperature", 0.0),
                 input_cost_per_mtok=cfg.get("input_cost_per_mtok", 0.0),
                 output_cost_per_mtok=cfg.get("output_cost_per_mtok", 0.0),
+                fallback_provider=cfg.get("fallback_provider"),
+                fallback_model=cfg.get("fallback_model"),
             )
             for name, cfg in raw["routes"].items()
         }
@@ -236,6 +313,61 @@ class LLMRouter:
             raise KeyError(f"no route named {name!r}")
         return self._routes[name]
 
+    async def _call_provider(
+        self,
+        provider_name: str,
+        model: str,
+        messages: list[dict[str, str]],
+        temperature: float,
+        json_schema: dict[str, Any] | None,
+    ) -> tuple[str, int, int]:
+        provider = self._providers[provider_name]
+        return await provider.complete(model, messages, temperature, json_schema)
+
+    async def _complete_with_fallback(
+        self,
+        config: RouteConfig,
+        messages: list[dict[str, str]],
+        temperature: float,
+        json_schema: dict[str, Any] | None,
+    ) -> tuple[str, int, int, str, str, bool]:
+        """Returns (text, in_tok, out_tok, provider, model, used_fallback)."""
+        breaker = self._breaker(config.provider)
+        use_fallback = await breaker.is_open()
+
+        if not use_fallback:
+            try:
+                text, in_tok, out_tok = await self._call_provider(
+                    config.provider, config.model, messages, temperature, json_schema
+                )
+                await breaker.record_success()
+                return text, in_tok, out_tok, config.provider, config.model, False
+            except Exception as exc:
+                await breaker.record_failure()
+                logger.warning(
+                    "llm.primary_failed",
+                    provider=config.provider,
+                    model=config.model,
+                    error=repr(exc),
+                )
+                if config.fallback_provider is None or config.fallback_model is None:
+                    raise
+                use_fallback = True
+
+        if use_fallback and config.fallback_provider and config.fallback_model:
+            logger.info(
+                "llm.fallback",
+                primary=config.provider,
+                fallback=config.fallback_provider,
+                model=config.fallback_model,
+            )
+            text, in_tok, out_tok = await self._call_provider(
+                config.fallback_provider, config.fallback_model, messages, temperature, json_schema
+            )
+            return text, in_tok, out_tok, config.fallback_provider, config.fallback_model, True
+
+        raise RuntimeError(f"no fallback configured for provider {config.provider!r}")
+
     async def complete(
         self,
         route_name: str,
@@ -243,23 +375,18 @@ class LLMRouter:
         temperature: float | None = None,
     ) -> LLMResponse:
         config = self.route(route_name)
-        provider = self._providers[config.provider]
-        text, input_tokens, output_tokens = await provider.complete(
-            config.model,
-            messages,
-            config.temperature if temperature is None else temperature,
-            json_schema=None,
+        temp = config.temperature if temperature is None else temperature
+        text, in_tok, out_tok, _prov, model, fallback = await self._complete_with_fallback(
+            config, messages, temp, None
         )
         return LLMResponse(
             text=text,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cost_usd=(
-                input_tokens * config.input_cost_per_mtok
-                + output_tokens * config.output_cost_per_mtok
-            )
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cost_usd=(in_tok * config.input_cost_per_mtok + out_tok * config.output_cost_per_mtok)
             / 1_000_000,
-            model=config.model,
+            model=model,
+            used_fallback=fallback,
         )
 
     async def complete_structured(
@@ -269,13 +396,7 @@ class LLMRouter:
         schema: type[SchemaT],
         temperature: float | None = None,
     ) -> tuple[SchemaT, LLMResponse]:
-        """JSON-mode completion validated against a Pydantic schema.
-
-        The schema (with field descriptions) is appended to the system
-        message so weak models reliably emit the right shape.
-        """
         config = self.route(route_name)
-        provider = self._providers[config.provider]
         json_schema = schema.model_json_schema()
         schema_hint = (
             "\n\nRespond with a single JSON object matching this JSON Schema exactly:\n"
@@ -287,36 +408,29 @@ class LLMRouter:
         else:
             augmented.insert(0, {"role": "system", "content": schema_hint.strip()})
 
-        text, input_tokens, output_tokens = await provider.complete(
-            config.model,
-            augmented,
-            config.temperature if temperature is None else temperature,
-            json_schema=json_schema,
+        temp = config.temperature if temperature is None else temperature
+        text, in_tok, out_tok, _prov, model, fallback = await self._complete_with_fallback(
+            config, augmented, temp, json_schema
         )
-        # Models sometimes wrap JSON in fences despite JSON mode.
+
         cleaned = text.strip()
         if cleaned.startswith("```"):
             cleaned = cleaned.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-        # Weak models often overrun max_length on free-text fields (e.g. a
-        # rambling reasoning_summary). Truncate to the schema bound rather
-        # than failing the whole run — the cap exists for storage/cost, and
-        # a clipped summary is strictly better than a crashed triage.
         try:
             raw = json.loads(cleaned)
         except json.JSONDecodeError:
-            parsed = schema.model_validate_json(cleaned)  # surface the real error
+            parsed = schema.model_validate_json(cleaned)
         else:
             _clamp_string_lengths(raw, json_schema)
             parsed = schema.model_validate(raw)
+
         response = LLMResponse(
             text=text,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            cost_usd=(
-                input_tokens * config.input_cost_per_mtok
-                + output_tokens * config.output_cost_per_mtok
-            )
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cost_usd=(in_tok * config.input_cost_per_mtok + out_tok * config.output_cost_per_mtok)
             / 1_000_000,
-            model=config.model,
+            model=model,
+            used_fallback=fallback,
         )
         return parsed, response

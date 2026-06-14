@@ -57,6 +57,12 @@ class Settings(BaseSettings):
     # CORS — the Next.js origin that is allowed to reach the API.
     web_origin: str = "http://localhost:3000"
 
+    # OpenTelemetry → Grafana Cloud (OTLP over HTTPS)
+    # Leave empty to disable (local/CI). Set via Fly secrets in production.
+    otel_exporter_otlp_endpoint: str = ""
+    otel_exporter_otlp_headers: SecretStr = SecretStr("")
+    otel_service_name: str = "repopilot"
+
 
 @lru_cache
 def get_settings() -> Settings:

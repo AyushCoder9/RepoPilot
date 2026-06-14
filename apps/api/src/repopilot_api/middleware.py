@@ -1,5 +1,7 @@
 """Security middleware: body-size cap, security response headers, global error handler."""
 
+import uuid
+
 import structlog
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -47,6 +49,25 @@ class SecurityMiddleware(BaseHTTPMiddleware):
         if "server" in response.headers:
             del response.headers["server"]
 
+        return response
+
+
+class RequestContextMiddleware(BaseHTTPMiddleware):
+    """Mint or propagate X-Request-ID; bind it + route info to structlog context."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        super().__init__(app)
+
+    async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(
+            request_id=request_id,
+            method=request.method,
+            path=request.url.path,
+        )
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = request_id
         return response
 
 

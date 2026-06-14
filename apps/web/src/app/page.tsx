@@ -23,6 +23,8 @@ const STACK = [
   "Langfuse",
   "Next.js",
   "slowapi",
+  "OpenTelemetry",
+  "Grafana Cloud",
 ];
 
 const FEATURES = [
@@ -60,6 +62,11 @@ const FEATURES = [
     "07",
     "Secure by design.",
     "Four-layer HTTP defense: per-route rate limits with Retry-After, tenant-scoped data so you only see your own repos, body-size caps, HSTS + CSP on every response, and a per-installation daily abuse budget — all in front of the agent, not bolted on after.",
+  ],
+  [
+    "08",
+    "Watch every run.",
+    "Live observability dashboard: p50/p95/p99 latency, per-node LLM cost waterfall, system health tiles (DB · Redis · LLM), dead-letter queue, and traces pushed to Grafana Cloud — so you see exactly what happened on every triage, down to the cent.",
   ],
 ] as const;
 
@@ -269,7 +276,7 @@ export default function Landing() {
           <Reveal>
             <Eyebrow>what it does</Eyebrow>
             <h2 className="font-display mt-5 max-w-2xl text-3xl font-semibold tracking-tight md:text-4xl">
-              Seven jobs it takes off your plate.
+              Eight jobs it takes off your plate.
             </h2>
           </Reveal>
           <Stagger className="mt-14 grid gap-px overflow-hidden rounded-md border border-hairline bg-hairline sm:grid-cols-2 lg:grid-cols-3">
