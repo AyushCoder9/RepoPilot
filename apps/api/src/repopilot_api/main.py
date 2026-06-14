@@ -63,10 +63,10 @@ def create_app() -> FastAPI:
 
     # Trusted-host guard — only enforced in production to avoid dev friction.
     if settings.environment == "production":
-        # Fly.io host; add custom domain here if configured.
+        # Include localhost so Fly's internal health checker (Host: localhost) passes.
         app.add_middleware(
             TrustedHostMiddleware,
-            allowed_hosts=["repopilot-api.fly.dev", "*.fly.dev"],
+            allowed_hosts=["repopilot-api.fly.dev", "*.fly.dev", "localhost", "*.internal"],
         )
 
     # Public: health (liveness) and webhooks (HMAC-verified separately).
