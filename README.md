@@ -112,7 +112,7 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 | **API** | FastAPI · arq (async job queue) · PostgreSQL 16 · Redis 7 |
 | **Frontend** | Next.js 15 · Auth.js v5 · Framer Motion · React Three Fiber · GSAP |
 | **Observability** | Langfuse · structlog · per-node token + latency + cost tracing |
-| **Infra** | Docker Compose · GitHub Actions CI · Railway + Vercel + Neon (prod) |
+| **Infra** | Docker Compose · GitHub Actions CI · Fly.io + Vercel + Neon + Upstash (prod) |
 
 ---
 
@@ -280,7 +280,7 @@ Setup → [docs/mcp-setup.md](docs/mcp-setup.md)
 
 ## Deploy
 
-Railway (API + worker) + Vercel (web) + Neon (Postgres + pgvector). GitHub Actions runs migrations on every merge to `main`.
+Fly.io (API + worker) + Vercel (web) + Neon (Postgres + pgvector) + Upstash (Redis). Fully free tier. GitHub Actions runs migrations on every merge to `main`.
 
 Full guide → [docs/deploy.md](docs/deploy.md)
 
