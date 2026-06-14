@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="apps/web/public/repopilot-icon-512.png" width="96" height="96" alt="RepoPilot" />
+<img src="https://raw.githubusercontent.com/AyushCoder9/RepoPilot/main/apps/web/public/repopilot-icon-512.png" width="120" height="120" alt="RepoPilot" style="border-radius:24px" />
 
 # RepoPilot
 
