@@ -119,7 +119,13 @@ Copy the Worker VM's **Public IP** → call this `WORKER_VM_IP`.
    ```
    postgresql+asyncpg://user:pass@ep-xxx.us-east-2.aws.neon.tech/neondb?ssl=require
    ```
-   Save this as **`DATABASE_URL`**.
+   Save this as **`DATABASE_URL`** (direct connection — use for Alembic migrations).
+
+8. For the **runtime** `DATABASE_URL` (API + worker), use the **pooled** connection string instead. In Neon dashboard → Connection Details → toggle **"Pooled"** → copy the `-pooler` host:
+   ```
+   postgresql+asyncpg://user:pass@ep-xxx-pooler.us-east-2.aws.neon.tech/neondb?ssl=require
+   ```
+   Set this as `DATABASE_URL` on Fly.io (`flyctl secrets set DATABASE_URL="..." --app repopilot-api`). The pooler handles connection bursting under load without exhausting Neon's connection limit.
 8. In left sidebar → **SQL Editor** → run:
    ```sql
    CREATE EXTENSION IF NOT EXISTS vector;

@@ -9,9 +9,11 @@
 Every new GitHub issue — classified, deduplicated, owner-routed, and queued for your approval. In seconds. For fractions of a cent.
 
 [![CI](https://github.com/AyushCoder9/RepoPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/AyushCoder9/RepoPilot/actions/workflows/ci.yml)
+[![codecov](https://codecov.io/gh/AyushCoder9/RepoPilot/branch/main/graph/badge.svg)](https://codecov.io/gh/AyushCoder9/RepoPilot)
 [![Python 3.12](https://img.shields.io/badge/python-3.12-b6ff3c?style=flat&logo=python&logoColor=black&labelColor=0a0b0a)](https://python.org)
 [![Next.js 15](https://img.shields.io/badge/next.js-15-b6ff3c?style=flat&logo=nextdotjs&logoColor=black&labelColor=0a0b0a)](https://nextjs.org)
 [![LangGraph](https://img.shields.io/badge/LangGraph-0.2-b6ff3c?style=flat&labelColor=0a0b0a)](https://langchain-ai.github.io/langgraph/)
+[![OpenTelemetry](https://img.shields.io/badge/OpenTelemetry-enabled-b6ff3c?style=flat&logo=opentelemetry&logoColor=black&labelColor=0a0b0a)](docs/OBSERVABILITY.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-b6ff3c?style=flat&labelColor=0a0b0a)](LICENSE)
 
 ---
@@ -111,8 +113,9 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 | **Retrieval** | pgvector HNSW · BM25 full-text · RRF fusion · cross-encoder rerank |
 | **API** | FastAPI · slowapi · arq (async job queue) · PostgreSQL 16 · Redis 7 |
 | **Frontend** | Next.js 15 · Auth.js v5 · Framer Motion · React Three Fiber · GSAP |
-| **Observability** | Langfuse · structlog · per-node token + latency + cost tracing |
-| **Infra** | Docker Compose · GitHub Actions CI · Oracle Cloud A1 + Vercel + Neon + Upstash (prod) |
+| **Observability** | structlog JSON · OpenTelemetry OTLP · Grafana Cloud · Langfuse LLM tracing · in-app `/dashboard/observability` |
+| **Reliability** | LLM fallback (groq↔gemini) · Redis circuit breaker · deep `/readyz` · DLQ alerting |
+| **Infra** | Docker Compose · GitHub Actions CI · Fly.io (API + worker) · Vercel · Neon · Upstash |
 
 ---
 
@@ -278,9 +281,25 @@ Setup → [docs/mcp-setup.md](docs/mcp-setup.md)
 
 ---
 
+## Observability & Operations
+
+RepoPilot ships production observability out of the box:
+
+- **`/dashboard/observability`** — live p50/p95/p99 latency charts, run volume, cost trend, DLQ depth, component health tiles. Built from Neon Postgres; always works.
+- **`/status`** — public status page showing component health and last-checked timestamps.
+- **Structured JSON logs** with `request_id` correlation across API + worker (structlog, every production request tagged).
+- **OpenTelemetry OTLP push** to Grafana Cloud — traces, metrics, logs in one managed dashboard. No agent, no container.
+- **Langfuse** — LLM-specific tracing: per-node model, tokens, cost, latency for every triage run.
+- **LLM fallback + circuit breaker** — groq↔gemini failover; Redis-backed circuit opens after 5 failures, cools down in 60 s.
+- **Dead-letter alerting** — GitHub Actions cron checks DLQ every 30 min; fails job if depth > 5.
+
+Setup → [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md) · Grafana dashboard → [infra/grafana/repopilot-dashboard.json](infra/grafana/repopilot-dashboard.json)
+
+---
+
 ## Deploy
 
-Oracle Cloud Always Free VMs (API + worker, 2 OCPU / 12 GB RAM each, Arm A1) + Vercel (web) + Neon (Postgres + pgvector) + Upstash (Redis). No credit card charged, no cold starts, forever free.
+Fly.io (API + worker, 256 MB shared-CPU machines, `sin` region) + Vercel (web) + Neon (Postgres + pgvector) + Upstash (Redis). All managed cloud; nothing runs on your laptop.
 
 Full click-by-click guide → [docs/deploy.md](docs/deploy.md)
 
