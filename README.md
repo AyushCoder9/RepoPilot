@@ -109,7 +109,7 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 |---|---|
 | **Agent** | LangGraph 0.2 · Groq (Llama 3.3 70B) · Gemini 1.5 Flash · Cohere reranker |
 | **Retrieval** | pgvector HNSW · BM25 full-text · RRF fusion · cross-encoder rerank |
-| **API** | FastAPI · arq (async job queue) · PostgreSQL 16 · Redis 7 |
+| **API** | FastAPI · slowapi · arq (async job queue) · PostgreSQL 16 · Redis 7 |
 | **Frontend** | Next.js 15 · Auth.js v5 · Framer Motion · React Three Fiber · GSAP |
 | **Observability** | Langfuse · structlog · per-node token + latency + cost tracing |
 | **Infra** | Docker Compose · GitHub Actions CI · Fly.io + Vercel + Neon + Upstash (prod) |
@@ -123,9 +123,10 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 | Pipeline stages | 8 |
 | Mean triage latency | 3.7 s |
 | Mean cost per run | $0.0008 |
-| Red-team eval cases | 26 |
+| Test suite (total / adversarial) | 129 / 26 |
 | Embedding dimension | 1 024 |
 | Max cost per run (guardrail) | $0.02 |
+| Per-installation daily cap | 500 runs |
 
 ---
 
@@ -244,11 +245,15 @@ RepoPilot/
 
 | Surface | Defence |
 |---|---|
-| Webhook authenticity | HMAC SHA-256 (`X-Hub-Signature-256`), constant-time compare, idempotent delivery ledger |
-| Prompt injection | sanitize node strips control chars and clamps field lengths; guardrail node checks output against allowlist |
-| Internal API | `X-Internal-Key` required on all data endpoints; secret never reaches the browser (server-only BFF proxy) |
+| Webhook authenticity | HMAC SHA-256 (`X-Hub-Signature-256`), `hmac.compare_digest` constant-time compare, idempotent delivery ledger |
+| Prompt injection | sanitize node strips control chars, hidden channels, and clamps field lengths; guardrail node checks output against allowlist; 26-case adversarial eval suite |
+| Internal API | `X-Internal-Key` required on all data endpoints; secret never reaches the browser (server-side BFF proxy) |
 | Auth | GitHub OAuth · JWT sessions · middleware guards all `/dashboard` routes |
-| Cost runaway | `MAX_COST_PER_RUN_USD` hard cap enforced in the compose node |
+| Tenant isolation | `scoped_repo_ids()` scopes every dashboard query to the signed-in user's installations; out-of-scope IDs return 404 |
+| Rate limiting | slowapi sliding-window per route tier (300 / 120 / 30 / 10 rpm); 429 + `Retry-After`; Redis-backed in prod |
+| Request hardening | Body-size cap (2 MB webhooks / 256 KB dashboard) → 413; HSTS, CSP, `X-Frame-Options`, nosniff, Referrer-Policy on every response |
+| Abuse budget | Redis `INCR` per installation per day; over-cap webhooks ledgered `THROTTLED`, never enqueued; GitHub always gets 202 |
+| Cost runaway | `MAX_COST_PER_RUN_USD` hard cap enforced in the compose node; `MAX_RUNS_PER_INSTALL_PER_DAY` daily budget |
 
 Full threat model → [docs/SECURITY.md](docs/SECURITY.md)
 
