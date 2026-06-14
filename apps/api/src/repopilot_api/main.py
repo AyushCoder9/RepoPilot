@@ -66,7 +66,7 @@ def create_app() -> FastAPI:
         # Include localhost so Fly's internal health checker (Host: localhost) passes.
         app.add_middleware(
             TrustedHostMiddleware,
-            allowed_hosts=["repopilot-api.fly.dev", "*.fly.dev", "localhost", "*.internal"],
+            allowed_hosts=["repopilot-api.fly.dev", "*.fly.dev"],
         )
 
     # Public: health (liveness) and webhooks (HMAC-verified separately).
