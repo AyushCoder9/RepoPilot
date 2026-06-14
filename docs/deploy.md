@@ -366,16 +366,18 @@ open https://github.com/apps/repopilot-gh/installations/new
 
 | Machine | RAM | Price/month |
 |---|---|---|
-| `repopilot-api` (1× shared-cpu-1x) | 512 MB | $3.13 |
-| `repopilot-worker` (1× shared-cpu-1x) | 512 MB | $3.13 |
-| **Total** | | **$6.26** |
+| `repopilot-api` (1× shared-cpu-1x) | 256 MB | $1.94 |
+| `repopilot-worker` (1× shared-cpu-1x) | 256 MB | $1.94 |
+| **Total** | | **$3.88** |
 
-The $5 free credit covers most of it. Worst case you pay ~$1.26/month. To stay fully free, drop RAM to 256 MB:
+Fly.io gives every account **$5/month credit permanently** (not a trial — renews every month forever). $3.88 < $5 → **$0/month, no card ever charged**.
+
+If traffic grows and you need more RAM later:
 
 ```bash
-fly scale memory 256 --app repopilot-api
-fly scale memory 256 --app repopilot-worker
-# → $1.94/machine → $3.88 total → under $5 credit
+fly scale memory 512 --app repopilot-api
+fly scale memory 512 --app repopilot-worker
+# → $3.13/machine → $6.26 total → still covered by $5 credit + ~$1.26/month
 ```
 
 ---
