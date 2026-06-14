@@ -36,6 +36,7 @@ class WebhookDeliveryStatus(enum.StrEnum):
     PROCESSED = "processed"
     FAILED = "failed"
     SKIPPED = "skipped"
+    THROTTLED = "throttled"
 
 
 class Installation(Base, CreatedAtMixin):

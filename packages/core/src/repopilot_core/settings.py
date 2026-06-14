@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     # Cost controls
     max_cost_per_run_usd: float = 0.02
 
+    # Abuse / cost-DoS budget
+    max_runs_per_install_per_day: int = 500
+
+    # CORS — the Next.js origin that is allowed to reach the API.
+    web_origin: str = "http://localhost:3000"
+
 
 @lru_cache
 def get_settings() -> Settings:

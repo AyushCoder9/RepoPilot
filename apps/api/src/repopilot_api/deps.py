@@ -1,5 +1,6 @@
 """FastAPI dependency providers: db session, arq queue pool, BFF auth."""
 
+import hmac
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Annotated
@@ -37,7 +38,7 @@ def require_internal(
     gate is open so the stack runs without auth wiring.
     """
     expected = get_settings().internal_api_key.get_secret_value()
-    if expected and x_internal_key != expected:
+    if expected and not hmac.compare_digest(x_internal_key or "", expected):
         raise HTTPException(status_code=401, detail="unauthorized")
     return Caller(login=x_user_login or None)
 

@@ -13,7 +13,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from repopilot_api.deps import DbSession
+from repopilot_api.deps import CallerCtx, DbSession
+from repopilot_api.scoping import scoped_repo_ids
 from repopilot_core.db import FeedbackEvent, Installation, Issue, ProposedAction, Repo, TriageRun
 from repopilot_core.db.models import ActionStatus, FeedbackVerdict
 from repopilot_core.settings import get_settings
@@ -66,7 +67,10 @@ async def _load_action_context(
 
 
 @router.get("/pending", response_model=list[ActionOut])
-async def list_pending(db: DbSession, repo: str | None = None) -> list[ActionOut]:
+async def list_pending(
+    caller: CallerCtx, db: DbSession, repo: str | None = None
+) -> list[ActionOut]:
+    ids = await scoped_repo_ids(db, caller)
     query = (
         select(ProposedAction, Issue, Repo)
         .join(TriageRun, ProposedAction.triage_run_id == TriageRun.id)
@@ -78,6 +82,8 @@ async def list_pending(db: DbSession, repo: str | None = None) -> list[ActionOut
     )
     if repo:
         query = query.where(Repo.full_name == repo)
+    if ids is not None:
+        query = query.where(Repo.id.in_(ids))
     rows = (await db.execute(query)).all()
     return [
         ActionOut(
@@ -101,8 +107,13 @@ def _require_pending(action: ProposedAction) -> None:
 
 
 @router.post("/{action_id}/approve", response_model=ReviewResponse)
-async def approve_action(action_id: int, body: ReviewRequest, db: DbSession) -> ReviewResponse:
+async def approve_action(
+    action_id: int, body: ReviewRequest, caller: CallerCtx, db: DbSession
+) -> ReviewResponse:
     action, issue, repo, installation = await _load_action_context(db, action_id)
+    ids = await scoped_repo_ids(db, caller)
+    if ids is not None and repo.id not in ids:
+        raise HTTPException(status_code=404, detail="action not found")
     _require_pending(action)
 
     verdict = FeedbackVerdict.APPROVED
@@ -142,8 +153,13 @@ async def approve_action(action_id: int, body: ReviewRequest, db: DbSession) -> 
 
 
 @router.post("/{action_id}/reject", response_model=ReviewResponse)
-async def reject_action(action_id: int, body: ReviewRequest, db: DbSession) -> ReviewResponse:
-    action, _, _, _ = await _load_action_context(db, action_id)
+async def reject_action(
+    action_id: int, body: ReviewRequest, caller: CallerCtx, db: DbSession
+) -> ReviewResponse:
+    action, _issue, repo, _ = await _load_action_context(db, action_id)
+    ids = await scoped_repo_ids(db, caller)
+    if ids is not None and repo.id not in ids:
+        raise HTTPException(status_code=404, detail="action not found")
     _require_pending(action)
     action.status = ActionStatus.REJECTED
     action.reviewed_by = body.reviewer

@@ -6,7 +6,8 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from repopilot_api.deps import DbSession
+from repopilot_api.deps import CallerCtx, DbSession
+from repopilot_api.scoping import scoped_repo_ids
 from repopilot_core.db import Issue, Repo, TriageRun
 from repopilot_core.db.models import AutonomyLevel
 
@@ -27,20 +28,20 @@ class RepoSettingsPatch(BaseModel):
 
 
 @router.get("", response_model=list[RepoOut])
-async def list_repos(db: DbSession) -> list[RepoOut]:
+async def list_repos(caller: CallerCtx, db: DbSession) -> list[RepoOut]:
+    ids = await scoped_repo_ids(db, caller)
     run_counts = (
         select(Issue.repo_id, func.count(TriageRun.id).label("runs"))
         .join(TriageRun, TriageRun.issue_id == Issue.id)
         .group_by(Issue.repo_id)
         .subquery()
     )
-    rows = (
-        await db.execute(
-            select(Repo, func.coalesce(run_counts.c.runs, 0)).outerjoin(
-                run_counts, run_counts.c.repo_id == Repo.id
-            )
-        )
-    ).all()
+    query = select(Repo, func.coalesce(run_counts.c.runs, 0)).outerjoin(
+        run_counts, run_counts.c.repo_id == Repo.id
+    )
+    if ids is not None:
+        query = query.where(Repo.id.in_(ids))
+    rows = (await db.execute(query)).all()
     return [
         RepoOut(
             id=repo.id,
@@ -55,10 +56,18 @@ async def list_repos(db: DbSession) -> list[RepoOut]:
 
 
 @router.patch("/{repo_id}/settings", response_model=RepoOut)
-async def update_settings(repo_id: int, patch: RepoSettingsPatch, db: DbSession) -> RepoOut:
+async def update_settings(
+    repo_id: int, patch: RepoSettingsPatch, caller: CallerCtx, db: DbSession
+) -> RepoOut:
     repo = await db.get(Repo, repo_id)
     if repo is None:
         raise HTTPException(status_code=404, detail="repo not found")
+
+    # Ownership check — 404 to avoid existence disclosure.
+    ids = await scoped_repo_ids(db, caller)
+    if ids is not None and repo.id not in ids:
+        raise HTTPException(status_code=404, detail="repo not found")
+
     repo.autonomy_level = patch.autonomy_level
     await db.commit()
     return RepoOut(
