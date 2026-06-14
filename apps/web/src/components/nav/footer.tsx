@@ -10,7 +10,7 @@ const COLS = [
       ["Dashboard", "/dashboard"],
       [
         "Install the app",
-        "https://github.com/apps/repopilot-ayush/installations/new",
+        "https://github.com/apps/repopilot-gh/installations/new",
       ],
     ],
   },

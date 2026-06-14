@@ -16,7 +16,7 @@ const SECTIONS = [
   ["pipeline", "Pipeline"],
 ] as const;
 
-const INSTALL_URL = "https://github.com/apps/repopilot-ayush/installations/new";
+const INSTALL_URL = "https://github.com/apps/repopilot-gh/installations/new";
 
 export function Navbar() {
   const [active, setActive] = useState<string>("");

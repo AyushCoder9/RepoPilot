@@ -17,7 +17,7 @@ import {
   BarChart3,
 } from "lucide-react";
 
-const INSTALL_URL = "https://github.com/apps/repopilot-ayush/installations/new";
+const INSTALL_URL = "https://github.com/apps/repopilot-gh/installations/new";
 
 export function CommandPalette() {
   const [open, setOpen] = useState(false);

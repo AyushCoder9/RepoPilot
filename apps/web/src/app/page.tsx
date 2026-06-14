@@ -10,7 +10,7 @@ import { Counter } from "@/components/micro/counter";
 import { Reveal, Stagger, Marquee } from "@/components/motion";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
-const INSTALL_URL = "https://github.com/apps/repopilot-ayush/installations/new";
+const INSTALL_URL = "https://github.com/apps/repopilot-gh/installations/new";
 
 const STACK = [
   "FastAPI",
