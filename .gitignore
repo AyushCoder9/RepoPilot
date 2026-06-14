@@ -20,6 +20,7 @@ out/
 test-results/
 playwright-report/
 .playwright/
+tests/.auth-state.json
 
 # Env & secrets
 .env
