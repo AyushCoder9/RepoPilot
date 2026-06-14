@@ -20,7 +20,14 @@ test.describe("dashboard shell (authenticated)", () => {
 
   test("renders sidebar navigation", async ({ page }) => {
     await page.goto("/dashboard");
-    for (const item of ["Overview", "Inbox", "Runs", "Repos", "Analytics"]) {
+    for (const item of [
+      "Overview",
+      "Inbox",
+      "Runs",
+      "Repos",
+      "Analytics",
+      "Observability",
+    ]) {
       await expect(
         page.getByRole("link", { name: item, exact: true }),
       ).toBeVisible();
