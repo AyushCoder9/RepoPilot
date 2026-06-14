@@ -145,55 +145,50 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 git clone https://github.com/AyushCoder9/RepoPilot
 cd RepoPilot
 
-# Python workspace (all packages)
-uv sync --all-extras
-
-# Node workspace
-pnpm install
+uv sync --all-extras   # Python workspace
+pnpm install           # Node workspace
 ```
 
 ### 2 · Configure environment
 
 ```bash
 cp .env.example .env
-# edit .env — fill in GitHub App credentials, LLM API keys, INTERNAL_API_KEY
+# fill in: GitHub App credentials, LLM API keys, INTERNAL_API_KEY
 
 cp apps/web/.env.example apps/web/.env.local
-# edit .env.local — AUTH_GITHUB_ID, AUTH_GITHUB_SECRET, AUTH_SECRET, INTERNAL_API_KEY
+# fill in: AUTH_GITHUB_ID, AUTH_GITHUB_SECRET, AUTH_SECRET
+# INTERNAL_API_KEY must match the value in .env
 ```
 
-Generate the shared secret:
+Generate secrets:
 ```bash
-openssl rand -hex 32   # → INTERNAL_API_KEY (use same value in both files)
-openssl rand -hex 32   # → AUTH_SECRET
+openssl rand -hex 32   # → INTERNAL_API_KEY  (paste in both .env files)
+openssl rand -hex 32   # → AUTH_SECRET        (paste in apps/web/.env.local)
 ```
 
-### 3 · Start infrastructure
-
-```bash
-docker compose -f infra/docker-compose.yml up -d postgres redis
-```
-
-### 4 · Run migrations
+### 3 · Run
 
 ```bash
-uv run alembic -c packages/core/alembic.ini upgrade head
+bash scripts/dev-up.sh
 ```
 
-### 5 · Start all services
+That's it. The script starts Postgres + Redis (Docker), runs database migrations, then launches the API, worker, and web app in the background.
+
+Open [http://localhost:3000](http://localhost:3000) after ~10 seconds.
 
 ```bash
-# Terminal 1 — FastAPI
-uv run uvicorn repopilot_api.main:app --reload --port 8000
-
-# Terminal 2 — arq worker
-uv run python -m repopilot_worker.main
-
-# Terminal 3 — Next.js
-cd apps/web && pnpm dev
+bash scripts/dev-up.sh     # start everything
+bash scripts/dev-down.sh   # stop everything
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Logs while running:
+```bash
+tail -f /tmp/repopilot-api.log
+tail -f /tmp/repopilot-worker.log
+tail -f /tmp/repopilot-web.log
+```
+
+Full step-by-step breakdown (individual service commands, kill commands, port table) → [run.md](run.md)
 
 ---
 

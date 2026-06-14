@@ -1,5 +1,22 @@
 # Running RepoPilot locally
 
+## TL;DR — start everything in one command
+
+After the one-time setup below, this is all you need:
+
+```bash
+bash scripts/dev-up.sh       # starts Postgres, Redis, API, worker, web
+```
+
+```bash
+bash scripts/dev-down.sh     # stops everything
+```
+
+Open [http://localhost:3000](http://localhost:3000) after about 10 seconds.
+API health check: [http://localhost:8000/healthz](http://localhost:8000/healthz)
+
+---
+
 Run every command from the **repo root** unless stated otherwise.
 
 ---
