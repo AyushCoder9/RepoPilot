@@ -6,7 +6,7 @@
  * Saves: public/demo/dashboard.webm
  */
 
-import { chromium, encode } from "@playwright/test";
+import { chromium } from "@playwright/test";
 import { encode as encodeJwt } from "next-auth/jwt";
 import path from "path";
 import fs from "fs";
