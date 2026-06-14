@@ -22,6 +22,7 @@ const STACK = [
   "arq",
   "Langfuse",
   "Next.js",
+  "slowapi",
 ];
 
 const FEATURES = [
@@ -54,6 +55,11 @@ const FEATURES = [
     "06",
     "You approve. It acts.",
     "Every action lands in a review queue. Approve, edit, reject — or raise the autonomy level and let low-risk labels apply themselves.",
+  ],
+  [
+    "07",
+    "Secure by design.",
+    "Four-layer HTTP defense: per-route rate limits with Retry-After, tenant-scoped data so you only see your own repos, body-size caps, HSTS + CSP on every response, and a per-installation daily abuse budget — all in front of the agent, not bolted on after.",
   ],
 ] as const;
 
@@ -263,7 +269,7 @@ export default function Landing() {
           <Reveal>
             <Eyebrow>what it does</Eyebrow>
             <h2 className="font-display mt-5 max-w-2xl text-3xl font-semibold tracking-tight md:text-4xl">
-              Six jobs it takes off your plate.
+              Seven jobs it takes off your plate.
             </h2>
           </Reveal>
           <Stagger className="mt-14 grid gap-px overflow-hidden rounded-md border border-hairline bg-hairline sm:grid-cols-2 lg:grid-cols-3">
