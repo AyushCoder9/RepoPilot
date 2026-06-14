@@ -30,7 +30,7 @@ def make_limiter(redis_url: str | None = None) -> Limiter:
     """Build a Limiter backed by Redis in prod, in-memory otherwise."""
     if redis_url:
         # Convert asyncpg/postgresql scheme → plain redis scheme for limits lib.
-        storage_uri = redis_url.replace("rediss://", "async+redis+tls://").replace(
+        storage_uri = redis_url.replace("rediss://", "async+rediss://").replace(
             "redis://", "async+redis://"
         )
         return Limiter(key_func=_key_func, storage_uri=storage_uri)
