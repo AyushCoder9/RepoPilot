@@ -18,9 +18,9 @@ primary_region = "sin"
 
 [[http_service.checks]]
   grace_period = "10s"
-  interval = "30s"
+  interval = "15s"
   method = "GET"
-  path = "/readyz"
+  path = "/healthz"
   protocol = "http"
   timeout = "5s"
 
