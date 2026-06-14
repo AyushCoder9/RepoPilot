@@ -43,3 +43,4 @@ build/
 *.db
 .langfuse/
 evals/results/
+oracleSSHkeys/

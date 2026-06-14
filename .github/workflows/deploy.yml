@@ -6,41 +6,50 @@ on:
   workflow_dispatch:
 
 jobs:
-  # Vercel auto-deploys apps/web via its Git integration; this job covers
-  # the backend (api + worker) on Railway. Configure RAILWAY_TOKEN and the
-  # two service IDs as repo secrets after `railway link`.
-  backend:
+  deploy-api:
     runs-on: ubuntu-latest
-    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Deploy api
-        run: npx -y @railway/cli@latest up --service ${{ secrets.RAILWAY_API_SERVICE_ID }} --ci
-        env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      - uses: superfly/flyctl-actions/setup-flyctl@master
 
-      - name: Deploy worker
-        run: npx -y @railway/cli@latest up --service ${{ secrets.RAILWAY_WORKER_SERVICE_ID }} --ci
+      - name: Deploy API to Fly.io
+        run: flyctl deploy --app repopilot-api --config fly.api.toml --remote-only --wait-timeout 300
         env:
-          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  deploy-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Deploy Worker to Fly.io
+        run: flyctl deploy --app repopilot-worker --config fly.worker.toml --remote-only --wait-timeout 300
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
   migrate:
     runs-on: ubuntu-latest
-    if: ${{ vars.DEPLOY_ENABLED == 'true' }}
-    needs: backend
+    needs: deploy-api
     steps:
-      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
 
-      - uses: astral-sh/setup-uv@v5
-        with:
-          version: "0.11.3"
-
-      - name: Sync
-        run: uv sync --all-packages
-
-      - name: Run migrations against Neon
-        run: uv run alembic upgrade head
-        working-directory: packages/core
+      - name: Run Alembic migrations
+        run: |
+          flyctl ssh console \
+            --app repopilot-api \
+            --command "cd /app/packages/core && alembic upgrade head"
         env:
-          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+
+  healthcheck:
+    runs-on: ubuntu-latest
+    needs: [deploy-api, deploy-worker, migrate]
+    steps:
+      - name: API health
+        run: |
+          STATUS=$(curl -sf https://repopilot-api.fly.dev/healthz | python3 -c "import sys,json; print(json.load(sys.stdin).get('status','?'))")
+          echo "API status: $STATUS"
+          [ "$STATUS" = "ok" ]
