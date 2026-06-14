@@ -1,211 +1,386 @@
-# Deployment guide — Fly.io + Neon + Upstash + Vercel
+# Deployment guide — Oracle Cloud + Neon + Upstash + Vercel
 
-Everything runs on free tiers. You need a **credit card for Fly.io** (never charged if you stay under $5/month — two 512 MB machines cost ~$3.88/month, covered by their $5 monthly credit).
+**All free, forever. No credit card charged for compute.**
 
----
-
-## What goes where
-
-| Service | URL | Cost |
+| Service | What runs there | Cost |
 |---|---|---|
-| **Neon** | neon.tech | Free (0.5 GB Postgres + pgvector) |
-| **Upstash** | upstash.com | Free (10 k Redis commands/day) |
-| **Fly.io** | fly.io | Free ($5 credit/month covers 2 VMs) |
-| **Vercel** | vercel.com | Free (Next.js hobby plan) |
-| **Langfuse** | cloud.langfuse.com | Free (observability) |
+| **Oracle Cloud** | API + Worker VMs (Arm A1 — 4 OCPU, 24 GB RAM total) | Free always |
+| **Neon** | Postgres 16 + pgvector | Free (0.5 GB) |
+| **Upstash** | Redis | Free (10 k commands/day) |
+| **Vercel** | Next.js web app | Free (hobby) |
+| **Langfuse** | Observability / tracing | Free |
 
-Total time: ~45 minutes.
+Total time: ~60 minutes.
 
 ---
 
-## Step 1 — Neon (Postgres + pgvector)
+## Step 1 — Oracle Cloud account
+
+1. Go to **https://cloud.oracle.com** → click **Start for free**.
+2. Fill in name, email, password.
+3. **Home Region** — pick one of these (Always Free capacity is most available here):
+   - `US East (Ashburn)` ← best availability
+   - `US West (Phoenix)`
+   - `Germany Central (Frankfurt)`
+   > You **cannot change your home region later**. Pick wisely.
+4. Verify your email → continue.
+5. Enter address and phone number for identity verification.
+6. **Add Payment Verification Method**: add a credit card.
+   > Oracle **does not charge** for Always Free resources. The card is identity verification only — no charge, no hold.
+7. Click **Complete Sign-Up**. Wait ~2 minutes for provisioning.
+8. You land on the **OCI Console** dashboard.
+
+---
+
+## Step 2 — Create a VCN (Virtual Cloud Network)
+
+Your VMs need a VCN with a public subnet to be reachable from the internet.
+
+1. In the OCI Console search bar (top centre), type **VCN** → click **Virtual Cloud Networks**.
+2. Click **Start VCN Wizard**.
+3. Select **Create VCN with Internet Connectivity** → click **Start VCN Wizard**.
+4. Fill in:
+   - **VCN name**: `repopilot-vcn`
+   - Leave all CIDR blocks as default (`10.0.0.0/16`)
+5. Click **Next** → review → click **Create**.
+6. Wait ~30 seconds → click **View VCN**.
+
+### Open port 8000 (API) in the security list
+
+1. On the VCN page, click **Public Subnet-repopilot-vcn** in the Subnets list.
+2. Click the Security List link (e.g. `Default Security List for repopilot-vcn`).
+3. Click **Add Ingress Rules**.
+4. Add this rule:
+   - Source CIDR: `0.0.0.0/0`
+   - IP Protocol: **TCP**
+   - Destination Port Range: `8000`
+   - Description: `RepoPilot API`
+5. Click **Add Ingress Rules**.
+
+---
+
+## Step 3 — Create the API VM
+
+1. Click **≡ hamburger menu** (top-left) → **Compute** → **Instances**.
+2. Click **Create instance**.
+3. **Name**: `repopilot-api`
+4. **Image and shape** → click **Edit**:
+   - Under **Image**: click **Change image** → select **Canonical Ubuntu** → version **22.04** → click **Select image**.
+   - Under **Shape**: click **Change shape** → select the **Ampere** tab → select **VM.Standard.A1.Flex** → set:
+     - OCPUs: **2**
+     - Memory: **12 GB**
+   - Click **Select shape**.
+5. **Networking**:
+   - VCN: `repopilot-vcn`
+   - Subnet: `Public Subnet-repopilot-vcn`
+   - **Assign a public IPv4 address**: ✓ (must be enabled)
+6. **Add SSH keys**:
+   - Select **Generate a key pair for me**
+   - Click **Save private key** — a `.key` file downloads
+   - Move it: `mv ~/Downloads/ssh-key-*.key ~/.ssh/repopilot.key && chmod 600 ~/.ssh/repopilot.key`
+7. Click **Create**.
+
+Wait ~2 minutes. Status goes `PROVISIONING` → `RUNNING`.
+
+8. On the instance detail page, copy the **Public IP address** (e.g. `132.226.x.x`). Call this `API_VM_IP`.
+
+> **If creation fails with "Out of host capacity"**: Oracle has capacity limits per region. Wait 5 minutes and retry. Or change the **Availability Domain** (try AD-2 or AD-3 in the Placement section).
+
+---
+
+## Step 4 — Create the Worker VM
+
+Repeat Step 3 with these differences:
+- **Name**: `repopilot-worker`
+- Shape: same `VM.Standard.A1.Flex`, **2 OCPU / 12 GB**
+- SSH keys: click **Upload public key files** → upload the `.pub` file that accompanied your API key (same file, just `.pub` extension), OR generate a new pair
+
+Copy the Worker VM's **Public IP** → call this `WORKER_VM_IP`.
+
+> The worker runs no HTTP server so port 8000 does not need to be open for it.
+
+---
+
+## Step 5 — Neon (Postgres + pgvector)
 
 1. Go to **https://neon.tech** → **Sign Up** (GitHub login works).
-2. Click **New Project**.
+2. Click **New Project**:
    - Name: `repopilot`
-   - Region: pick the one closest to your Fly region (Singapore → `ap-southeast-1`)
+   - Region: closest to your Oracle region (`us-east-1` for Ashburn)
    - Postgres version: **16**
-3. Click **Create Project**. Neon creates a default `main` branch and database.
-4. On the project dashboard, click **Connection Details** (top right).
-5. In the dropdown change **Connection string** format to **`Connection string`**.
-6. Copy the string — it looks like:
+3. Click **Create Project**.
+4. On the project dashboard → click **Connection Details** (top right).
+5. Change the dropdown to **Connection string**.
+6. Copy the string — looks like:
    ```
-   postgresql://alex:AbC123dEf@ep-cool-darkness-123456.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+   postgresql://user:pass@ep-xxx.us-east-2.aws.neon.tech/neondb?sslmode=require
    ```
-7. Convert the scheme for asyncpg — replace `postgresql://` with `postgresql+asyncpg://`:
+7. Change the scheme for asyncpg:
    ```
-   postgresql+asyncpg://alex:AbC123dEf@ep-cool-darkness-123456.ap-southeast-1.aws.neon.tech/neondb?ssl=require
+   postgresql+asyncpg://user:pass@ep-xxx.us-east-2.aws.neon.tech/neondb?ssl=require
    ```
-   Save this as **`DATABASE_URL`**. You will use it in Steps 5 and 6.
-
-8. In the Neon SQL editor (left sidebar → **SQL Editor**), run:
+   Save this as **`DATABASE_URL`**.
+8. In left sidebar → **SQL Editor** → run:
    ```sql
    CREATE EXTENSION IF NOT EXISTS vector;
    ```
-   Click **Run**. You should see `CREATE EXTENSION`.
+   Click **Run**. Should show `CREATE EXTENSION`.
 
 ---
 
-## Step 2 — Upstash (Redis)
+## Step 6 — Upstash (Redis)
 
 1. Go to **https://upstash.com** → **Sign Up** (GitHub login works).
-2. Click **Create Database**.
+2. Click **Create Database**:
    - Name: `repopilot`
    - Type: **Regional**
-   - Region: match your Fly region (Singapore → `ap-southeast-1`)
+   - Region: closest to your Oracle region (`us-east-1` for Ashburn)
    - Enable **TLS** ✓
 3. Click **Create**.
-4. On the database page, scroll to **REST API** section → click **`.env`** tab.
-5. Copy the `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` — but for arq you need the **Redis URL**, not REST.
-6. Click the **Details** tab instead → copy **Redis URL** (the `rediss://default:...@...upstash.io:6379` one).
-
-   Save this as **`REDIS_URL`**.
+4. On the database page → click **Details** tab → copy the **Redis URL**:
+   ```
+   rediss://default:TOKEN@xxx.upstash.io:6379
+   ```
+   Save as **`REDIS_URL`**.
 
 ---
 
-## Step 3 — Langfuse (observability, optional but recommended)
+## Step 7 — Langfuse (optional but recommended)
 
 1. Go to **https://cloud.langfuse.com** → **Sign Up**.
-2. Click **New Project** → name it `repopilot` → **Create**.
-3. Go to **Settings → API Keys** → **Create new API key**.
-4. Copy **Public Key** → `LANGFUSE_PUBLIC_KEY`
-5. Copy **Secret Key** → `LANGFUSE_SECRET_KEY`
-6. Host stays: `https://cloud.langfuse.com` → `LANGFUSE_HOST`
+2. Click **New Project** → name `repopilot` → **Create**.
+3. **Settings → API Keys → Create new API key**.
+4. Copy:
+   - Public Key → `LANGFUSE_PUBLIC_KEY`
+   - Secret Key → `LANGFUSE_SECRET_KEY`
+   - Host stays `https://cloud.langfuse.com` → `LANGFUSE_HOST`
 
 ---
 
-## Step 4 — Install Fly CLI and log in
+## Step 8 — Generate shared secrets (local machine)
 
 ```bash
-# macOS
-brew install flyctl
-
-# Or universal installer
-curl -L https://fly.io/install.sh | sh
+openssl rand -hex 32   # → INTERNAL_API_KEY
+openssl rand -hex 32   # → GITHUB_WEBHOOK_SECRET
 ```
 
-```bash
-fly auth signup   # opens browser, add credit card when prompted
-# — or —
-fly auth login    # if you already have an account
-```
+Save both values. You need them in Steps 9, 10, and 12.
 
 ---
 
-## Step 5 — Deploy the API to Fly.io
+## Step 9 — Set up the API VM
 
-All `fly` commands run from the **repo root**.
-
-### 5a. Create the app
+SSH in from your local machine:
 
 ```bash
-fly apps create repopilot-api
+ssh -i ~/.ssh/repopilot.key ubuntu@API_VM_IP
 ```
 
-> If `repopilot-api` is taken, pick `repopilot-api-yourname`. Update `app =` in `infra/fly.api.toml` to match.
-
-### 5b. Set secrets (env vars)
-
-Generate the two shared secrets first:
+### 9a. Install Docker
 
 ```bash
-openssl rand -hex 32   # copy → INTERNAL_API_KEY
-openssl rand -hex 32   # copy → GITHUB_WEBHOOK_SECRET (use this when creating the GitHub App)
+sudo apt-get update
+sudo apt-get install -y ca-certificates curl gnupg
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+  | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+sudo chmod a+r /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+  https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" \
+  | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo usermod -aG docker ubuntu
+newgrp docker
 ```
 
-Now set all secrets in one shot — fill in your values:
-
+Verify:
 ```bash
-fly secrets set \
-  --app repopilot-api \
-  DATABASE_URL="postgresql+asyncpg://user:pass@host/db?ssl=require" \
-  REDIS_URL="rediss://default:token@host.upstash.io:6379" \
-  INTERNAL_API_KEY="<your-32-byte-hex>" \
-  GITHUB_APP_ID="" \
-  GITHUB_APP_PRIVATE_KEY="" \
-  GITHUB_WEBHOOK_SECRET="<your-32-byte-hex>" \
-  GROQ_API_KEY="" \
-  GOOGLE_API_KEY="" \
-  COHERE_API_KEY="" \
-  LANGFUSE_PUBLIC_KEY="" \
-  LANGFUSE_SECRET_KEY="" \
-  LANGFUSE_HOST="https://cloud.langfuse.com" \
-  MAX_COST_PER_RUN_USD="0.02"
+docker run hello-world
 ```
 
-> Leave `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` blank for now — you fill them in Step 8 after creating the GitHub App.
+### 9b. Open port 8000 in the OS firewall
 
-### 5c. Deploy
+Oracle VMs have an iptables rule that blocks incoming ports by default — the OCI security list alone is not enough.
 
 ```bash
-fly deploy --config infra/fly.api.toml --app repopilot-api
+sudo iptables -I INPUT -p tcp --dport 8000 -j ACCEPT
+sudo apt-get install -y iptables-persistent
+sudo netfilter-persistent save
 ```
 
-This builds from the repo root using `infra/Dockerfile.api`. First build takes ~3 minutes.
-
-### 5d. Note the API URL
+### 9c. Clone the repo
 
 ```bash
-fly status --app repopilot-api
+git clone https://github.com/AyushCoder9/RepoPilot.git
+cd RepoPilot
 ```
 
-Your API is live at `https://repopilot-api.fly.dev`. Test it:
+### 9d. Create the env file
 
 ```bash
-curl https://repopilot-api.fly.dev/healthz
+nano .env
+```
+
+Paste and fill in all values:
+
+```
+DATABASE_URL=postgresql+asyncpg://user:pass@ep-xxx.neon.tech/neondb?ssl=require
+REDIS_URL=rediss://default:token@xxx.upstash.io:6379
+INTERNAL_API_KEY=<your-32-byte-hex-from-step-8>
+GITHUB_APP_ID=
+GITHUB_APP_PRIVATE_KEY=
+GITHUB_WEBHOOK_SECRET=<your-32-byte-hex-from-step-8>
+GROQ_API_KEY=
+GOOGLE_API_KEY=
+COHERE_API_KEY=
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_HOST=https://cloud.langfuse.com
+MAX_COST_PER_RUN_USD=0.02
+MAX_RUNS_PER_INSTALL_PER_DAY=500
+WEB_ORIGIN=https://your-app.vercel.app
+```
+
+(Leave `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` blank for now — you fill them after Step 12.)
+
+Save: `Ctrl+O` → Enter → `Ctrl+X`.
+
+### 9e. Build and start the API container
+
+```bash
+docker build -f infra/Dockerfile.api -t repopilot-api .
+docker run -d \
+  --name repopilot-api \
+  --restart unless-stopped \
+  --env-file .env \
+  -p 8000:8000 \
+  repopilot-api
+```
+
+Verify locally on the VM:
+```bash
+curl http://localhost:8000/healthz
 # → {"status":"ok"}
 ```
 
----
-
-## Step 6 — Deploy the worker to Fly.io
-
-### 6a. Create the app
-
+Verify from your laptop:
 ```bash
-fly apps create repopilot-worker
+curl http://API_VM_IP:8000/healthz
+# → {"status":"ok"}
 ```
 
-### 6b. Set secrets (same values, worker needs them too)
+### 9f. Auto-start on VM reboot
 
 ```bash
-fly secrets set \
-  --app repopilot-worker \
-  DATABASE_URL="postgresql+asyncpg://user:pass@host/db?ssl=require" \
-  REDIS_URL="rediss://default:token@host.upstash.io:6379" \
-  GITHUB_APP_ID="" \
-  GITHUB_APP_PRIVATE_KEY="" \
-  GROQ_API_KEY="" \
-  GOOGLE_API_KEY="" \
-  COHERE_API_KEY="" \
-  LANGFUSE_PUBLIC_KEY="" \
-  LANGFUSE_SECRET_KEY="" \
-  LANGFUSE_HOST="https://cloud.langfuse.com" \
-  MAX_COST_PER_RUN_USD="0.02"
+sudo tee /etc/systemd/system/repopilot-api.service > /dev/null << 'EOF'
+[Unit]
+Description=RepoPilot API
+After=docker.service
+Requires=docker.service
+
+[Service]
+Restart=always
+ExecStart=/usr/bin/docker start -a repopilot-api
+ExecStop=/usr/bin/docker stop repopilot-api
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable repopilot-api
 ```
-
-### 6c. Deploy
-
-```bash
-fly deploy --config infra/fly.worker.toml --app repopilot-worker
-```
-
-Worker has no HTTP port — Fly just keeps the arq process running.
 
 ---
 
-## Step 7 — Run database migrations
+## Step 10 — Set up the Worker VM
 
-Run Alembic once against Neon from your local machine:
+Open a new terminal on your local machine and SSH in:
+
+```bash
+ssh -i ~/.ssh/repopilot.key ubuntu@WORKER_VM_IP
+```
+
+Run the **exact same Docker install commands** from Step 9a.
+
+Then:
+
+```bash
+git clone https://github.com/AyushCoder9/RepoPilot.git
+cd RepoPilot
+nano .env
+```
+
+Paste (worker doesn't need `INTERNAL_API_KEY`, `GITHUB_WEBHOOK_SECRET`, or `WEB_ORIGIN`):
+
+```
+DATABASE_URL=postgresql+asyncpg://user:pass@ep-xxx.neon.tech/neondb?ssl=require
+REDIS_URL=rediss://default:token@xxx.upstash.io:6379
+GITHUB_APP_ID=
+GITHUB_APP_PRIVATE_KEY=
+GROQ_API_KEY=
+GOOGLE_API_KEY=
+COHERE_API_KEY=
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
+LANGFUSE_HOST=https://cloud.langfuse.com
+MAX_COST_PER_RUN_USD=0.02
+```
+
+Save and exit. Build and run:
+
+```bash
+docker build -f infra/Dockerfile.worker -t repopilot-worker .
+docker run -d \
+  --name repopilot-worker \
+  --restart unless-stopped \
+  --env-file .env \
+  repopilot-worker
+```
+
+Verify it started:
+```bash
+docker logs repopilot-worker --tail 20
+# should show: "Starting arq worker for WorkerSettings"
+```
+
+Auto-start on reboot:
+```bash
+sudo tee /etc/systemd/system/repopilot-worker.service > /dev/null << 'EOF'
+[Unit]
+Description=RepoPilot Worker
+After=docker.service
+Requires=docker.service
+
+[Service]
+Restart=always
+ExecStart=/usr/bin/docker start -a repopilot-worker
+ExecStop=/usr/bin/docker stop repopilot-worker
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+sudo systemctl daemon-reload
+sudo systemctl enable repopilot-worker
+```
+
+---
+
+## Step 11 — Run database migrations
+
+On your **local machine** (not the VM):
 
 ```bash
 cd packages/core
 
-DATABASE_URL="postgresql+asyncpg://user:pass@host/db?ssl=require" \
+DATABASE_URL="postgresql+asyncpg://user:pass@ep-xxx.neon.tech/neondb?ssl=require" \
   uv run alembic upgrade head
 ```
 
-You should see four migration steps complete:
+Expected:
 ```
 Running upgrade  -> 0001, phase1 tables
 Running upgrade 0001 -> 0002, knowledge corpus
@@ -219,194 +394,191 @@ DATABASE_URL="postgresql+asyncpg://..." uv run alembic current
 # → 0004 (head)
 ```
 
+> **Migration fails?** Neon free tier routes through a pooler by default. For Alembic, use the **direct (unpooled)** connection string: Neon dashboard → Connection Details → toggle **"Pooled"** to **"Direct"** → copy that URL → use it only for migrations.
+
 ---
 
-## Step 8 — Create the GitHub App (or update existing)
+## Step 12 — Create the GitHub App
 
-> If you already created the GitHub App during local dev, just update the webhook URL and grab the credentials. Skip to **8c**.
+> If you created a GitHub App during local dev, just update the Webhook URL to your Oracle VM IP and skip to **12b**.
 
-### 8a. Create the app
+### 12a. Create the app
 
 1. Go to **https://github.com/settings/apps/new**
 2. Fill in:
-   - **GitHub App name**: `repopilot-gh` (or your slug)
-   - **Homepage URL**: `https://repopilot-api.fly.dev`
-   - **Webhook URL**: `https://repopilot-api.fly.dev/webhooks/github`
-   - **Webhook secret**: paste your `GITHUB_WEBHOOK_SECRET` from Step 5b
-3. Permissions → **Repository permissions**:
-   - Issues: **Read & Write**
-   - Contents: **Read**
-   - Metadata: **Read**
-   - Pull requests: **Read**
+   - **GitHub App name**: `repopilot-gh`
+   - **Homepage URL**: `http://API_VM_IP:8000`
+   - **Webhook URL**: `http://API_VM_IP:8000/webhooks/github`
+   - **Webhook secret**: paste your `GITHUB_WEBHOOK_SECRET` from Step 8
+3. **Repository permissions**:
+   - Issues → **Read & Write**
+   - Contents → **Read**
+   - Metadata → **Read** (auto-selected)
+   - Pull requests → **Read**
 4. **Subscribe to events**: check **Issues**
-5. **Where can this GitHub App be installed?** → **Any account**
+5. **Where can this be installed**: **Any account**
 6. Click **Create GitHub App**
 
-### 8b. Get credentials
+### 12b. Get credentials
 
 On the app settings page:
-- **App ID** (shown at top) → `GITHUB_APP_ID`
-- Scroll down → **Private keys** → **Generate a private key** → downloads a `.pem` file
-  - The downloaded `.pem` file contains the full key including header/footer lines
-  - → `GITHUB_APP_PRIVATE_KEY`
+- **App ID** (shown near the top) → `GITHUB_APP_ID`
+- Scroll to **Private keys** → click **Generate a private key** → a `.pem` file downloads
 - **Client ID** (OAuth section) → `AUTH_GITHUB_ID`
-- **Generate a new client secret** → `AUTH_GITHUB_SECRET`
+- Click **Generate a new client secret** → `AUTH_GITHUB_SECRET`
 
-### 8c. Push credentials to Fly
+### 12c. Add credentials to the VMs
 
+On the **API VM**:
 ```bash
-# easiest: load from the downloaded .pem file
-fly secrets set --app repopilot-api \
-  GITHUB_APP_ID="123456" \
-  GITHUB_APP_PRIVATE_KEY="$(cat ~/Downloads/repopilot-gh.YYYY-MM-DD.private-key.pem)"
-
-fly secrets set --app repopilot-worker \
-  GITHUB_APP_ID="123456" \
-  GITHUB_APP_PRIVATE_KEY="$(cat ~/Downloads/repopilot-gh.YYYY-MM-DD.private-key.pem)"
+nano .env
+# fill GITHUB_APP_ID= with the number from step 12b
+# fill GITHUB_APP_PRIVATE_KEY= with the full PEM file contents
+# (header line + base64 body + footer line — copy from the downloaded .pem)
+docker restart repopilot-api
 ```
 
-Fly redeploys automatically when secrets change.
-
-### 8d. Update callback URL
-
-On the GitHub App settings page → **Callback URL**:
+On the **Worker VM**:
+```bash
+nano .env
+# same: fill GITHUB_APP_ID and GITHUB_APP_PRIVATE_KEY
+docker restart repopilot-worker
 ```
-https://your-vercel-app.vercel.app/api/auth/callback/github
-```
-
-(Fill in your Vercel URL after Step 9. Come back and update this.)
 
 ---
 
-## Step 9 — Deploy Next.js to Vercel
+## Step 13 — Deploy Next.js to Vercel
 
-### 9a. Push your repo to GitHub (if not done)
-
-```bash
-git push origin main
-```
-
-### 9b. Import on Vercel
+### 13a. Import the repo
 
 1. Go to **https://vercel.com** → **Add New → Project**
-2. Click **Import Git Repository** → select `AyushCoder9/RepoPilot`
+2. Click **Import Git Repository** → find and select `AyushCoder9/RepoPilot`
 3. **Configure Project**:
-   - **Root Directory**: click **Edit** → type `apps/web` → **Continue**
-   - Framework Preset: auto-detected as **Next.js** ✓
+   - Click **Edit** next to Root Directory → type `apps/web` → **Continue**
+   - Framework: auto-detected as **Next.js** ✓
 4. **Environment Variables** — add all of these before clicking Deploy:
 
    | Key | Value |
    |---|---|
-   | `AUTH_GITHUB_ID` | from Step 8b (Client ID) |
-   | `AUTH_GITHUB_SECRET` | from Step 8b |
-   | `AUTH_SECRET` | `openssl rand -hex 32` |
-   | `INTERNAL_API_KEY` | same value as Step 5b |
-   | `API_URL` | `https://repopilot-api.fly.dev` |
+   | `AUTH_GITHUB_ID` | Client ID from Step 12b |
+   | `AUTH_GITHUB_SECRET` | Client secret from Step 12b |
+   | `AUTH_SECRET` | run `openssl rand -hex 32` locally and paste here |
+   | `INTERNAL_API_KEY` | same value as Step 8 |
+   | `API_URL` | `http://API_VM_IP:8000` |
 
 5. Click **Deploy**. Takes ~2 minutes.
-6. Copy your deployment URL: `https://repopilot-gh.vercel.app` (or your custom domain).
+6. Copy your deployment URL: `https://repopilot-xxx.vercel.app`
 
-### 9c. Update GitHub App callback URL
+### 13b. Update GitHub App callback URL
 
-Go back to your GitHub App settings → **Callback URL**:
+1. Go back to your GitHub App settings page
+2. Find the **Callback URL** field → set it to:
+   ```
+   https://your-app.vercel.app/api/auth/callback/github
+   ```
+3. Click **Save changes**
+
+### 13c. Update WEB_ORIGIN on the API VM
+
+```bash
+# on the API VM:
+nano .env
+# set: WEB_ORIGIN=https://your-app.vercel.app
+docker restart repopilot-api
 ```
-https://your-app.vercel.app/api/auth/callback/github
-```
-
-Save.
 
 ---
 
-## Step 10 — GitHub Actions CI/CD secrets
-
-So the CI pipeline can deploy on merge to `main`:
+## Step 14 — GitHub Actions CI/CD (auto-deploy on merge)
 
 1. Go to your GitHub repo → **Settings → Secrets and variables → Actions**
-2. Add **Repository secrets**:
+2. Click **New repository secret** for each:
 
    | Secret | Value |
    |---|---|
-   | `FLY_API_TOKEN` | run `fly tokens create deploy` → copy |
+   | `ORACLE_API_VM_IP` | your API VM public IP |
+   | `ORACLE_WORKER_VM_IP` | your Worker VM public IP |
+   | `ORACLE_SSH_KEY` | full contents of `~/.ssh/repopilot.key` (the private key) |
    | `NEON_DATABASE_URL` | your `DATABASE_URL` value |
 
-3. Add **Repository variable** (not secret):
+3. Click **New repository variable** (not secret):
 
    | Variable | Value |
    |---|---|
    | `DEPLOY_ENABLED` | `true` |
 
+The deploy workflow (`.github/workflows/deploy.yml`) SSHes into each VM, pulls latest code, and rebuilds the Docker image. Triggers only on successful CI on `main`.
+
 ---
 
-## Step 11 — Smoke test end to end
+## Step 15 — Smoke test
 
 ```bash
 # 1. API health
-curl https://repopilot-api.fly.dev/healthz
+curl http://API_VM_IP:8000/healthz
 # → {"status":"ok"}
 
-# 2. Readiness (DB + Redis)
-curl https://repopilot-api.fly.dev/readyz
+# 2. DB + Redis connected
+curl http://API_VM_IP:8000/readyz
 # → {"status":"ok"}
 
-# 3. Sign in on the web app
+# 3. Sign in to the web app
 open https://your-app.vercel.app
 # Click "sign in" → GitHub OAuth → lands on /dashboard
 
 # 4. Install the GitHub App on a test repo
 open https://github.com/apps/repopilot-gh/installations/new
 
-# 5. Open an issue on the installed repo
-# Watch: dashboard → Runs → new run appears within ~5 seconds
-# Worker logs: fly logs --app repopilot-worker
+# 5. Open a GitHub issue on that repo
+# Dashboard → Runs → new entry appears within ~5 seconds
+# Worker logs: ssh into worker VM → docker logs repopilot-worker -f
 ```
 
 ---
 
-## Fly.io cost reality check
+## VM specs
 
-| Machine | RAM | Price/month |
-|---|---|---|
-| `repopilot-api` (1× shared-cpu-1x) | 256 MB | $1.94 |
-| `repopilot-worker` (1× shared-cpu-1x) | 256 MB | $1.94 |
-| **Total** | | **$3.88** |
+| VM | Shape | OCPU | RAM | Port open | Cost |
+|---|---|---|---|---|---|
+| `repopilot-api` | VM.Standard.A1.Flex | 2 | 12 GB | 8000 | **$0** |
+| `repopilot-worker` | VM.Standard.A1.Flex | 2 | 12 GB | none | **$0** |
 
-Fly.io gives every account **$5/month credit permanently** (not a trial — renews every month forever). $3.88 < $5 → **$0/month, no card ever charged**.
-
-If traffic grows and you need more RAM later:
-
-```bash
-fly scale memory 512 --app repopilot-api
-fly scale memory 512 --app repopilot-worker
-# → $3.13/machine → $6.26 total → still covered by $5 credit + ~$1.26/month
-```
+Oracle Always Free gives **4 OCPU + 24 GB RAM** Arm compute per account, permanently.
 
 ---
 
 ## Troubleshooting
 
-**Worker not picking up jobs:**
+**VM creation: "Out of host capacity"**
+Wait 5–10 minutes, retry. Or change Availability Domain (AD-2, AD-3) in the Placement section. US East Ashburn has the most free capacity.
+
+**`curl http://API_VM_IP:8000` times out even though OCI security list is open**
+Oracle VMs have a second firewall (iptables). Run on the API VM:
 ```bash
-fly logs --app repopilot-worker
-# look for "Starting arq worker" — if absent, check REDIS_URL secret
+sudo iptables -I INPUT -p tcp --dport 8000 -j ACCEPT
+sudo netfilter-persistent save
 ```
 
-**Webhook not firing:**
+**Worker not picking up jobs**
 ```bash
-# GitHub App settings → Advanced → Recent Deliveries
-# Check the delivery status and response body
-fly logs --app repopilot-api | grep webhook
+docker logs repopilot-worker -f
+# should show "Starting arq worker" — if absent, check REDIS_URL in .env
 ```
 
-**Migration fails:**
-- Make sure you ran `CREATE EXTENSION IF NOT EXISTS vector;` in Neon SQL editor (Step 1, point 8)
-- Neon free tier uses pooled connections — use the **unpooled** connection string for migrations (Neon dashboard → Connection Details → toggle to "Direct connection")
-
-**Vercel build fails:**
-- Check `API_URL` does not have a trailing slash
-- `AUTH_SECRET` must be set before deploying (not after)
-
-**`GITHUB_APP_PRIVATE_KEY` multiline secret on Fly:**
+**Webhook delivery failing**
+GitHub App settings → **Advanced** tab → **Recent Deliveries** → check response body.
 ```bash
-fly secrets set --app repopilot-api \
-  GITHUB_APP_PRIVATE_KEY="$(cat path/to/repopilot-gh.private-key.pem)"
+docker logs repopilot-api -f | grep webhook
 ```
+
+**Migration error: extension "vector" does not exist**
+Run in Neon SQL Editor:
+```sql
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+**Migration error: connection refused / timeout**
+Use the direct (unpooled) connection string from Neon for Alembic only.
+
+**`GITHUB_APP_PRIVATE_KEY` multiline in .env**
+Paste the full PEM block (header line, base64 body, footer line) into the `.env` file using `nano`. The downloaded `.pem` file contains everything you need — open it in a text editor, copy all lines, and paste into `.env`.

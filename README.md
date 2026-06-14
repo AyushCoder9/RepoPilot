@@ -112,7 +112,7 @@ Every proposed action — label, comment, assignment — lands in a **human-in-t
 | **API** | FastAPI · slowapi · arq (async job queue) · PostgreSQL 16 · Redis 7 |
 | **Frontend** | Next.js 15 · Auth.js v5 · Framer Motion · React Three Fiber · GSAP |
 | **Observability** | Langfuse · structlog · per-node token + latency + cost tracing |
-| **Infra** | Docker Compose · GitHub Actions CI · Fly.io + Vercel + Neon + Upstash (prod) |
+| **Infra** | Docker Compose · GitHub Actions CI · Oracle Cloud A1 + Vercel + Neon + Upstash (prod) |
 
 ---
 
@@ -280,9 +280,9 @@ Setup → [docs/mcp-setup.md](docs/mcp-setup.md)
 
 ## Deploy
 
-Fly.io (API + worker) + Vercel (web) + Neon (Postgres + pgvector) + Upstash (Redis). Fully free tier. GitHub Actions runs migrations on every merge to `main`.
+Oracle Cloud Always Free VMs (API + worker, 2 OCPU / 12 GB RAM each, Arm A1) + Vercel (web) + Neon (Postgres + pgvector) + Upstash (Redis). No credit card charged, no cold starts, forever free.
 
-Full guide → [docs/deploy.md](docs/deploy.md)
+Full click-by-click guide → [docs/deploy.md](docs/deploy.md)
 
 ---
 
