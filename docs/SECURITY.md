@@ -39,10 +39,80 @@ GitHub App permissions: issues read/write, contents read-only, metadata read-onl
 
 Env-only via pydantic `SecretStr` (excluded from repr/logs). Pre-commit runs `detect-private-key`. Langfuse traces record token *counts*, not prompt secrets; the GitHub App PEM never leaves settings.
 
-## 5. Rate limiting & cost ceilings
+## 5. LLM cost ceiling
 
-- Per-run LLM cost ceiling (default $0.02) bounds the blast radius of any prompt-injected "do more work" attack; max one strong-model escalation per run.
-- Redis sliding-window limiting on API routes and a per-installation daily token budget are tracked for the deploy phase.
+- Per-run cost cap (default $0.02) bounds blast radius of any prompt-injected "do more work" attack; max one strong-model escalation per run.
+
+## 6. HTTP rate limiting
+
+Implemented via `slowapi` (Starlette-native, `limits` library), backed by Redis in production and in-memory in local dev. Key function prefers `X-User-Login` (dashboard routes) then client IP (webhooks).
+
+| Route group | Limit | Key |
+|---|---|---|
+| `POST /webhooks/github` | 300 / minute | client IP |
+| Dashboard reads (runs, repos, analytics, actions list/detail) | 120 / minute | user login |
+| Mutations (approve, reject, settings PATCH) | 30 / minute | user login |
+| `GET /runs/{id}/stream` | 10 / minute | user login |
+
+Over-limit requests receive **429** with a `Retry-After` header. The middleware is registered in `create_app()` alongside a custom `RateLimitExceeded` handler; `SlowAPIMiddleware` wires into the ASGI stack before routing.
+
+## 7. Tenant isolation (IDOR prevention)
+
+`X-User-Login` (the signed-in GitHub login forwarded by the BFF) is resolved to a `frozenset` of repo IDs via `scoped_repo_ids(db, caller)`:
+
+```
+Installation(account_login == caller.login) → Repo.id set
+```
+
+Every gated route — `list_runs`, `get_run`, `stream_run`, `list_repos`, `update_settings`, `list_pending`, `approve_action`, `reject_action`, and all analytics aggregates — applies this filter before returning or mutating any data.
+
+Out-of-scope resource access returns **404** (not 403) to avoid existence disclosure. When no `X-User-Login` is present (local dev with the internal-key gate open), `scoped_repo_ids` returns `None`, which bypasses all filtering and preserves the no-auth local UX.
+
+## 8. Request hardening
+
+**Body-size cap** (`SecurityMiddleware`):
+- `Content-Length` checked on every request before the body is read.
+- Webhook path: 2 MB ceiling. All other paths: 256 KB ceiling.
+- Chunked bodies without `Content-Length` are rejected after `await request.body()` by an explicit byte-length guard inside the webhook handler.
+- Oversized requests → **413 Request Entity Too Large**.
+
+**Timing-safe key compare**: `require_internal` uses `hmac.compare_digest` instead of `!=`, preventing timing-oracle attacks on the internal API key.
+
+**CORS**: `CORSMiddleware` locked to `settings.web_origin`; only `GET`, `POST`, `PATCH` allowed; exposed headers limited to `X-Internal-Key`, `X-User-Login`, `Content-Type`.
+
+**Trusted host**: `TrustedHostMiddleware` active in production only (`*.fly.dev`).
+
+**Security response headers** (set on every API response):
+
+| Header | Value |
+|---|---|
+| `Strict-Transport-Security` | `max-age=63072000; includeSubDomains; preload` |
+| `X-Content-Type-Options` | `nosniff` |
+| `X-Frame-Options` | `DENY` |
+| `Referrer-Policy` | `no-referrer` |
+| `Permissions-Policy` | `geolocation=(), microphone=(), camera=()` |
+| `X-Robots-Tag` | `noindex, nofollow` |
+| `Server` | *(removed)* |
+
+**Next.js security headers** (all routes via `next.config.ts`): HSTS, nosniff, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, and a full Content Security Policy tuned for WebGL, Fontshare CDN, GitHub avatar CDN, and the SSE stream endpoint.
+
+**Global exception handler**: unhandled exceptions return opaque `{"detail": "internal server error"}` (500) to clients; full traceback logged via structlog.
+
+**API docs**: `/docs` and `/redoc` are disabled in production.
+
+## 9. Per-installation abuse budget
+
+Prevents a compromised or malicious installation from driving unbounded LLM spend by mass-opening issues.
+
+- Budget key: `budget:{installation_id}:{YYYYMMDD}` in Redis (same arq pool reused).
+- On each `issues` webhook: atomic `INCR` on the budget key; TTL set to 26 h on first write (covers timezone skew at day boundary).
+- If the counter exceeds `settings.max_runs_per_install_per_day` (default 500):
+  - Delivery status set to `THROTTLED` and persisted to the ledger.
+  - Job **not** enqueued — zero LLM spend.
+  - GitHub receives **202 Accepted** (prevents exponential retry backoff from GitHub's delivery system).
+  - Warning logged via structlog with `installation_id` and `date_key`.
+- Budget resets automatically at day rollover (key expiry + new key).
+- Cap is env-configurable (`MAX_RUNS_PER_INSTALL_PER_DAY`).
 
 ## Reporting
 
