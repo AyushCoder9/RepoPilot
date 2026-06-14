@@ -40,7 +40,7 @@ jobs:
         run: |
           flyctl ssh console \
             --app repopilot-api \
-            --command "cd /app/packages/core && alembic upgrade head"
+            --command "/bin/bash -c 'cd /app/packages/core && alembic upgrade head'"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
