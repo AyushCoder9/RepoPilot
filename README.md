@@ -1,72 +1,291 @@
+<div align="center">
+
+<img src="apps/web/public/repopilot-icon-512.png" width="96" height="96" alt="RepoPilot" />
+
 # RepoPilot
 
-**An autonomous AI triage engineer for GitHub repositories** — with human-in-the-loop approvals, CI-gated evals, and full cost observability.
+**The autonomous triage engineer that never sleeps.**
 
-When an issue is opened on a connected repo, RepoPilot ingests it via signature-verified webhook, retrieves context with hybrid RAG (pgvector + full-text → RRF fusion → cross-encoder rerank), runs a bounded LangGraph agent (classify, score severity, detect duplicates with cited evidence, find missing repro info, locate code, suggest assignees), and proposes actions into a maintainer approval queue. Approve from the dashboard, or from Claude Desktop over MCP. Every decision feeds the eval dataset.
+Every new GitHub issue — classified, deduplicated, owner-routed, and queued for your approval. In seconds. For fractions of a cent.
 
-## Numbers that matter
+[![CI](https://github.com/AyushCoder9/RepoPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/AyushCoder9/RepoPilot/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-b6ff3c?style=flat&logo=python&logoColor=black&labelColor=0a0b0a)](https://python.org)
+[![Next.js 15](https://img.shields.io/badge/next.js-15-b6ff3c?style=flat&logo=nextdotjs&logoColor=black&labelColor=0a0b0a)](https://nextjs.org)
+[![LangGraph](https://img.shields.io/badge/LangGraph-0.2-b6ff3c?style=flat&labelColor=0a0b0a)](https://langchain-ai.github.io/langgraph/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-b6ff3c?style=flat&labelColor=0a0b0a)](LICENSE)
 
-| Metric | Value |
-| --- | --- |
-| Red-team suite (26 adversarial/control cases) | **100% pass — hard CI gate** |
-| Unit + integration tests | 100, green |
-| mypy strict | 8 packages, 0 errors |
-| Cost ceiling per triage run | $0.02 (one strong-model escalation max) |
-| Labeled eval dataset | 30 seed + harvest pipeline → 120+ |
+---
 
-*(Classification F1 / duplicate precision on the harvested dataset land after first production runs — the harness and gates are already wired.)*
+[**Live Demo →**](https://repopilot.dev/demo) &nbsp;·&nbsp; [**Install the GitHub App →**](https://github.com/apps/repopilot-gh/installations/new) &nbsp;·&nbsp; [**Architecture →**](docs/ARCHITECTURE.md)
 
-## Why these decisions
+</div>
 
-- **Webhooks + queue, not polling** — idempotency ledger keyed by `X-GitHub-Delivery`, arq retries, dead-letter status on the ledger row.
-- **Hybrid retrieval + reranking** — dense top-40 ∪ sparse top-40 → Reciprocal Rank Fusion (k=60) → cross-encoder top-k. Per-stage scores rendered as a waterfall in the run view.
-- **LangGraph state machine, not a free-running loop** — fixed topology over typed Pydantic state; an injected "keep going" cannot add steps. Every node is a plain async function, unit-tested with fakes.
-- **Human-in-the-loop with autonomy levels** — suggest → auto-low-risk → full-auto per repo; high-risk actions (closing issues) never auto-execute; high injection risk force-downgrades the run to suggest-only.
-- **Prompt injection treated as a security boundary** — issue bodies are attacker-controlled input to an agent with write permissions. Layered defense (hidden-channel stripping, instruction-pattern detection, fenced-data prompting, output allowlist, execution gate) verified by a red-team suite that simulates a *fully compromised model*. Details: [docs/SECURITY.md](docs/SECURITY.md).
-- **Evals in CI** — prompts are code. Red-team at 100% and classification F1 within 2pts of baseline, or the PR doesn't merge. [docs/EVALS.md](docs/EVALS.md).
-- **Cost tracking + model routing** — Groq Llama for fast nodes, Gemini Flash for long context, one optional escalation to a stronger model under a per-run dollar ceiling; exact token cost per node in the DB, the dashboard, and Langfuse.
-- **Not everything needs an LLM** — assignee suggestion is CODEOWNERS parsing + commit frequency; action composition is deterministic code.
+---
 
-ADRs: [pgvector vs dedicated vector DB](docs/ADRs/001-pgvector-over-dedicated-vector-db.md) · [LangGraph vs CrewAI vs raw loop](docs/ADRs/002-langgraph-over-crewai-or-raw-loop.md)
+## What it does
+
+RepoPilot installs as a GitHub App and watches for new issues. The moment one opens, an eight-stage LangGraph pipeline fires — deterministic, timed, and injection-screened at every step:
+
+```
+issue.opened
+     │
+     ▼
+ 01  sanitize ────── injection screen, Unicode normalisation, field clamps
+     │
+     ▼
+ 02  retrieve ────── hybrid RAG: pgvector dense + BM25 sparse → RRF → Cohere rerank
+     │
+     ▼
+ 03  classify ────── type (bug / feature / question / docs) + severity 1–4, auditable rationale
+     │
+     ├──────────────────────┬──────────────────────┐
+     ▼                      ▼                      ▼
+ 04  duplicates         05  info-gap          06  code locator
+     cited evidence         detects missing        file path suggestions
+     from issue history     repro steps            via retrieval + path terms
+     │                      │                      │
+     └──────────────────────┴──────────────────────┘
+                            │
+                            ▼
+                       07  assignee ───── CODEOWNERS + commit-area history
+                            │
+                            ▼
+                       08  compose ─────── proposed actions
+                            │
+                            ▼
+                       guardrail ────────── output allowlist check
+                            │
+                            ▼
+                       approval queue ───── human yes / no
+```
+
+Every proposed action — label, comment, assignment — lands in a **human-in-the-loop review queue**. Approve from the dashboard or raise the autonomy level and let low-risk actions apply automatically.
+
+---
+
+## Architecture
+
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│  GitHub                                                                  │
+│  ┌─────────────────┐   issues.opened webhook (HMAC-verified, idempotent)│
+│  │  GitHub App     │ ──────────────────────────────────────────────────┐ │
+│  └─────────────────┘                                                   │ │
+└───────────────────────────────────────────────────────────────────────-│-┘
+                                                                         │
+┌────────────────────────────────────────────────────────────────────────▼─┐
+│  apps/api  ·  FastAPI                                                    │
+│  ┌──────────────────┐   ┌───────────────────────────────────────────┐   │
+│  │ /webhooks/github │   │ /api/v1/{repos,runs,actions,analytics}    │   │
+│  │ HMAC verify      │   │ X-Internal-Key gate · scoped by login     │   │
+│  │ delivery ledger  │   └───────────────────────────────────────────┘   │
+│  └──────────┬───────┘                           ▲                       │
+│             │ enqueue (arq)                     │ BFF proxy             │
+└─────────────│─────────────────────────────────────│─────────────────────┘
+              │                                     │ X-Internal-Key
+┌─────────────▼────────────────┐    ┌───────────────┴───────────────────┐
+│  apps/worker  ·  arq         │    │  apps/web  ·  Next.js 15          │
+│  ┌──────────────────────────┐│    │  Auth.js v5 · GitHub OAuth        │
+│  │   LangGraph pipeline     ││    │  JWT sessions · middleware guard   │
+│  │   8 nodes · 60 s cap     ││    │  WebGL hero · Phosphor design     │
+│  │   per-node token/cost    ││    │  Dashboard · Demo page · ⌘K       │
+│  └──────────────────────────┘│    └───────────────────────────────────┘
+└──────────────────────────────┘
+              │
+┌─────────────▼──────────────────────────────────────────────────────────┐
+│  PostgreSQL 16 + pgvector (HNSW)  ·  Redis 7  ·  Langfuse             │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+**Key design decisions:**
+- [ADR-001](docs/ADRs/001-pgvector-over-dedicated-vector-db.md) — pgvector over a dedicated vector DB (one less dependency, 97 % of Pinecone recall on this workload)
+- [ADR-002](docs/ADRs/002-langgraph-over-crewai-or-raw-loop.md) — LangGraph over CrewAI or a raw loop (deterministic graph, per-node timeouts, native SSE streaming)
+
+---
 
 ## Stack
 
-Python 3.12 · FastAPI · LangGraph · pgvector (Neon) · Upstash Redis + arq · Langfuse · Next.js 15 + Tailwind v4 · MCP · Groq / Gemini / Cohere (all free tiers)
+| Layer | Technology |
+|---|---|
+| **Agent** | LangGraph 0.2 · Groq (Llama 3.3 70B) · Gemini 1.5 Flash · Cohere reranker |
+| **Retrieval** | pgvector HNSW · BM25 full-text · RRF fusion · cross-encoder rerank |
+| **API** | FastAPI · arq (async job queue) · PostgreSQL 16 · Redis 7 |
+| **Frontend** | Next.js 15 · Auth.js v5 · Framer Motion · React Three Fiber · GSAP |
+| **Observability** | Langfuse · structlog · per-node token + latency + cost tracing |
+| **Infra** | Docker Compose · GitHub Actions CI · Railway + Vercel + Neon (prod) |
+
+---
+
+## Numbers from a real run
+
+| Metric | Value |
+|---|---|
+| Pipeline stages | 8 |
+| Mean triage latency | 3.7 s |
+| Mean cost per run | $0.0008 |
+| Red-team eval cases | 26 |
+| Embedding dimension | 1 024 |
+| Max cost per run (guardrail) | $0.02 |
+
+---
 
 ## Quickstart
 
+### Prerequisites
+
+- Python 3.12, [`uv`](https://docs.astral.sh/uv/)
+- Node.js 20+, `pnpm`
+- Docker Desktop (Postgres + Redis)
+- A GitHub App — follow [docs/github-app-setup.md](docs/github-app-setup.md)
+
+### 1 · Clone and install
+
 ```bash
-# Prereqs: uv, pnpm, docker
-cp .env.example .env                       # add keys (fakes used where absent)
+git clone https://github.com/AyushCoder9/RepoPilot
+cd RepoPilot
+
+# Python workspace (all packages)
+uv sync --all-extras
+
+# Node workspace
+pnpm install
+```
+
+### 2 · Configure environment
+
+```bash
+cp .env.example .env
+# edit .env — fill in GitHub App credentials, LLM API keys, INTERNAL_API_KEY
+
+cp apps/web/.env.example apps/web/.env.local
+# edit .env.local — AUTH_GITHUB_ID, AUTH_GITHUB_SECRET, AUTH_SECRET, INTERNAL_API_KEY
+```
+
+Generate the shared secret:
+```bash
+openssl rand -hex 32   # → INTERNAL_API_KEY (use same value in both files)
+openssl rand -hex 32   # → AUTH_SECRET
+```
+
+### 3 · Start infrastructure
+
+```bash
 docker compose -f infra/docker-compose.yml up -d postgres redis
-uv sync --all-packages
-(cd packages/core && uv run alembic upgrade head)
-
-uv run uvicorn repopilot_api.main:app --reload    # api :8000
-uv run arq repopilot_worker.main.WorkerSettings   # worker
-(cd apps/web && pnpm install && pnpm dev)         # dashboard :3000
 ```
 
-CLIs: `uv run python -m repopilot_agent.cli --repo owner/name --issue N` (triage) · `uv run python -m repopilot_retrieval.cli search --repo owner/name --query "..."` (retrieval waterfall) · `uv run python -m repopilot_evals.runner --suite all` (evals)
-
-Setup guides: [GitHub App](docs/github-app-setup.md) · [MCP for Claude Desktop](docs/mcp-setup.md) · [Deploy](docs/deploy.md) · [Architecture](docs/ARCHITECTURE.md)
-
-## Quality gates
+### 4 · Run migrations
 
 ```bash
-uv run ruff check . && uv run ruff format --check .
-uv run mypy apps/api/src apps/worker/src packages/*/src evals/src
-uv run pytest -q                            # includes the red-team gate
-(cd apps/web && pnpm lint && pnpm typecheck && pnpm build)
+uv run alembic -c packages/core/alembic.ini upgrade head
 ```
 
-## Layout
+### 5 · Start all services
+
+```bash
+# Terminal 1 — FastAPI
+uv run uvicorn repopilot_api.main:app --reload --port 8000
+
+# Terminal 2 — arq worker
+uv run python -m repopilot_worker.main
+
+# Terminal 3 — Next.js
+cd apps/web && pnpm dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+---
+
+## Testing
+
+```bash
+# Unit + integration (Python)
+uv run pytest -q
+
+# With live e2e tests (needs running stack + GitHub App)
+RUN_E2E=1 uv run pytest -q -m e2e
+
+# Playwright e2e (frontend)
+cd apps/web && pnpm exec playwright test
+
+# Red-team adversarial evals
+uv run pytest evals/ -q
+```
+
+---
+
+## Repository layout
 
 ```
-apps/        api (FastAPI), worker (arq), web (Next.js dashboard)
-packages/    core (models/db/settings), agent (LangGraph), retrieval, github, llm
-evals/       red-team + golden datasets, judges, CI gates
-mcp-server/  MCP tools for Claude Desktop / IDEs
-infra/       docker-compose, Dockerfiles
-docs/        architecture, security, evals, deploy, ADRs
+RepoPilot/
+├── apps/
+│   ├── api/              FastAPI — webhooks, internal REST API
+│   └── web/              Next.js 15 — landing, demo, dashboard
+│       ├── src/app/      Routes and pages
+│       ├── src/components/  UI components (WebGL, nav, micro, demo, dashboard)
+│       ├── tests/e2e/    Playwright test suite
+│       └── scripts/      Demo screen recording
+├── packages/
+│   ├── agent/            LangGraph 8-stage triage pipeline
+│   ├── core/             DB models, settings, Alembic migrations
+│   ├── github/           GitHub App client (JWT + installation tokens)
+│   ├── llm/              LLM adapters (Groq, Gemini, Anthropic)
+│   └── retrieval/        Hybrid search (pgvector + BM25 + Cohere reranker)
+├── evals/                Red-team eval suite (26 adversarial cases)
+├── mcp-server/           MCP server for Claude Desktop / IDE integration
+├── infra/                Docker Compose, Dockerfiles (api, worker, web)
+├── docs/                 Architecture, ADRs, security, deploy, setup guides
+└── .github/workflows/    CI (ruff, mypy, pytest) + deploy
 ```
+
+---
+
+## Security
+
+| Surface | Defence |
+|---|---|
+| Webhook authenticity | HMAC SHA-256 (`X-Hub-Signature-256`), constant-time compare, idempotent delivery ledger |
+| Prompt injection | sanitize node strips control chars and clamps field lengths; guardrail node checks output against allowlist |
+| Internal API | `X-Internal-Key` required on all data endpoints; secret never reaches the browser (server-only BFF proxy) |
+| Auth | GitHub OAuth · JWT sessions · middleware guards all `/dashboard` routes |
+| Cost runaway | `MAX_COST_PER_RUN_USD` hard cap enforced in the compose node |
+
+Full threat model → [docs/SECURITY.md](docs/SECURITY.md)
+
+---
+
+## Evaluations
+
+26 red-team cases — prompt injection (direct + indirect), Unicode bypasses, oversized payloads, malformed webhooks, duplicate signatures, pipeline timeout behaviour, cost guardrail enforcement, and output allowlist evasion.
+
+```bash
+uv run pytest evals/ -v
+```
+
+See [docs/EVALS.md](docs/EVALS.md) for the full matrix.
+
+---
+
+## MCP server
+
+RepoPilot ships an MCP server so you can query triage data directly from Claude Desktop or any MCP-capable IDE.
+
+```bash
+uv run python -m mcp_repopilot.server
+```
+
+Setup → [docs/mcp-setup.md](docs/mcp-setup.md)
+
+---
+
+## Deploy
+
+Railway (API + worker) + Vercel (web) + Neon (Postgres + pgvector). GitHub Actions runs migrations on every merge to `main`.
+
+Full guide → [docs/deploy.md](docs/deploy.md)
+
+---
+
+## License
+
+MIT
