@@ -44,3 +44,6 @@ build/
 .langfuse/
 evals/results/
 oracleSSHkeys/
+apps/web/playwright-live-results.json
+apps/web/playwright-report/
+apps/web/tests/.auth-state.json
