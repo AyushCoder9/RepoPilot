@@ -110,7 +110,7 @@ async def metrics(
     window: str = Query("24h", pattern="^(1h|6h|24h|7d)$"),
 ) -> MetricsWindow:
     hours = _WINDOWS[window]
-    since = datetime.now(UTC) - timedelta(hours=hours)
+    since = (datetime.now(UTC) - timedelta(hours=hours)).replace(tzinfo=None)
     ids = await scoped_repo_ids(db, caller)
     run_ids_sq = _scoped_run_ids_subq(ids)
 
@@ -266,7 +266,7 @@ async def dead_letter(
     db: DbSession,
     limit: int = Query(20, ge=1, le=100),
 ) -> DeadLetterResponse:
-    since = datetime.now(UTC) - timedelta(hours=24)
+    since = (datetime.now(UTC) - timedelta(hours=24)).replace(tzinfo=None)
     count_q = select(func.count(WebhookDelivery.id)).where(
         WebhookDelivery.status == WebhookDeliveryStatus.FAILED,
         WebhookDelivery.received_at >= since,
