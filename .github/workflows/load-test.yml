@@ -8,6 +8,9 @@ on:
         default: "https://repopilot-api.fly.dev"
         required: false
 
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
 jobs:
   k6:
     runs-on: ubuntu-latest
