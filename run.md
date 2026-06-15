@@ -193,13 +193,13 @@ docker compose -f infra/docker-compose.yml stop postgres redis
 ## Verify the stack is healthy
 
 ```bash
-# API
+# Liveness (no dependencies)
 curl http://localhost:8000/healthz
 # → {"status":"ok"}
 
-# Postgres (via API readiness check)
+# Deep readiness — real DB SELECT 1 + Redis PING
 curl http://localhost:8000/readyz
-# → {"status":"ok"}
+# → {"status":"ok","postgres":{"ok":true,"latency_ms":2.1},"redis":{"ok":true,"latency_ms":0.8}}
 
 # Web
 curl -s -o /dev/null -w "%{http_code}" http://localhost:3000/
@@ -212,11 +212,56 @@ docker exec repopilot-redis-1 redis-cli ping
 
 ---
 
+## Observability commands
+
+```bash
+# Component health (DB + Redis + LLM) — requires API key
+curl -H "X-Internal-Key: $INTERNAL_API_KEY" http://localhost:8000/api/v1/observability/health
+
+# Live metrics (last 24h)
+curl -H "X-Internal-Key: $INTERNAL_API_KEY" "http://localhost:8000/api/v1/observability/metrics?window=24h"
+
+# Dead-letter queue (failed webhooks)
+curl -H "X-Internal-Key: $INTERNAL_API_KEY" http://localhost:8000/api/v1/observability/dead-letter
+
+# Trace waterfall for a run
+curl -H "X-Internal-Key: $INTERNAL_API_KEY" http://localhost:8000/api/v1/observability/traces/1
+
+# Watch API logs in dev
+tail -f /tmp/repopilot-api.log
+
+# Watch worker logs in dev
+tail -f /tmp/repopilot-worker.log
+```
+
+In-app observability dashboard (when web is running): http://localhost:3000/dashboard/observability
+Public status page (no auth): http://localhost:3000/status
+
+---
+
+## Running tests
+
+```bash
+# Full suite (129 tests)
+uv run pytest -q
+
+# With coverage
+uv run pytest -q --cov --cov-report=term-missing
+
+# Red-team adversarial evals (26 cases)
+uv run pytest evals/ -v
+
+# Playwright E2E
+cd apps/web && pnpm exec playwright test
+```
+
+---
+
 ## Ports at a glance
 
-| Service   | Port  |
-|-----------|-------|
-| Next.js   | 3000  |
-| FastAPI   | 8000  |
-| Postgres  | 5432  |
-| Redis     | 6379  |
+| Service   | Port  | Notes |
+|-----------|-------|-------|
+| Next.js   | 3000  | Web dashboard + landing |
+| FastAPI   | 8000  | REST API + webhooks |
+| Postgres  | 5432  | pgvector + tsvector |
+| Redis     | 6379  | arq queue + rate limiter + circuit breaker |
