@@ -78,58 +78,78 @@ export function Navbar() {
 
         <div className="flex items-center gap-2">
           {status === "authenticated" ? (
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button className="flex items-center gap-2 rounded-sm border border-hairline-bright bg-panel px-3 py-2 font-mono text-sm text-ink-dim transition-colors hover:border-lime hover:text-lime">
-                  {session.user?.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={session.user.image}
-                      alt=""
-                      className="h-5 w-5 rounded-full"
-                    />
-                  ) : (
-                    <span className="h-5 w-5 rounded-full bg-lime/20" />
-                  )}
-                  {session.user?.login ?? "account"}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content
-                  sideOffset={8}
-                  align="end"
-                  className="z-[120] min-w-44 rounded-sm border border-hairline-bright bg-panel p-1 font-mono text-sm shadow-xl shadow-black/50"
-                >
-                  <DropdownMenu.Item asChild>
-                    <Link
-                      href="/dashboard"
-                      className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-lime/10 data-[highlighted]:text-lime"
-                    >
-                      <LayoutDashboard size={13} /> Dashboard
-                    </Link>
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    onSelect={() => signOut({ callbackUrl: "/" })}
-                    className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-red/10 data-[highlighted]:text-red"
+            <>
+              <Link
+                href="/dashboard"
+                className="flex items-center gap-1.5 rounded-sm border border-hairline-bright bg-panel px-3 py-2 font-mono text-sm text-ink-dim transition-colors hover:border-lime hover:text-lime"
+              >
+                <LayoutDashboard size={13} />
+                Dashboard
+              </Link>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <button className="flex items-center gap-2 rounded-sm border border-hairline-bright bg-panel px-2 py-2 font-mono text-sm text-ink-dim transition-colors hover:border-lime hover:text-lime">
+                    {session.user?.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={session.user.image}
+                        alt=""
+                        className="h-5 w-5 rounded-full"
+                      />
+                    ) : (
+                      <span className="h-5 w-5 rounded-full bg-lime/20" />
+                    )}
+                  </button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    sideOffset={8}
+                    align="end"
+                    className="z-[120] min-w-44 rounded-sm border border-hairline-bright bg-panel p-1 font-mono text-sm shadow-xl shadow-black/50"
                   >
-                    <LogOut size={13} /> Sign out
-                  </DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+                    <DropdownMenu.Item asChild>
+                      <a
+                        href={INSTALL_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-lime/10 data-[highlighted]:text-lime"
+                      >
+                        + Manage repos
+                      </a>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item asChild>
+                      <Link
+                        href="/dashboard/settings"
+                        className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-lime/10 data-[highlighted]:text-lime"
+                      >
+                        Settings
+                      </Link>
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      onSelect={() => signOut({ callbackUrl: "/" })}
+                      className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-red/10 data-[highlighted]:text-red"
+                    >
+                      <LogOut size={13} /> Sign out
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
+            </>
           ) : (
-            <button
-              onClick={() => signIn("github")}
-              className="hidden rounded-sm px-3 py-2 font-mono text-sm text-ink-dim transition-colors hover:text-lime sm:block"
-            >
-              sign in
-            </button>
+            <>
+              <button
+                onClick={() => signIn("github")}
+                className="hidden rounded-sm px-3 py-2 font-mono text-sm text-ink-dim transition-colors hover:text-lime sm:block"
+              >
+                sign in
+              </button>
+              <Button asChild variant="primary">
+                <a href={INSTALL_URL} target="_blank" rel="noreferrer">
+                  Install
+                </a>
+              </Button>
+            </>
           )}
-          <Button asChild variant="primary">
-            <a href={INSTALL_URL} target="_blank" rel="noreferrer">
-              Install
-            </a>
-          </Button>
         </div>
       </div>
     </header>
