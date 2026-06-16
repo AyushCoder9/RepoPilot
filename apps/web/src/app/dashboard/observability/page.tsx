@@ -45,7 +45,7 @@ function HealthTiles({ components }: { components: ComponentHealth[] }) {
           />
           <div className="min-w-0">
             <p className="truncate font-mono text-xs text-ink">{c.name}</p>
-            {c.latency_ms !== undefined && (
+            {c.latency_ms != null && (
               <p className="font-mono text-[10px] text-ink-faint">
                 {c.latency_ms.toFixed(0)} ms
               </p>
@@ -204,18 +204,18 @@ export default function ObservabilityPage() {
           />
           <Stat
             label="p95 latency"
-            value={`${metrics.latency_percentiles.p95.toFixed(0)}ms`}
+            value={`${(metrics.latency_percentiles?.p95 ?? 0).toFixed(0)}ms`}
             hint="target < 8000ms"
           />
           <Stat
             label="Mean cost / run"
-            value={`$${metrics.mean_cost_usd.toFixed(4)}`}
-            hint={`total $${metrics.total_cost_usd.toFixed(4)}`}
+            value={`$${(metrics.mean_cost_usd ?? 0).toFixed(4)}`}
+            hint={`total $${(metrics.total_cost_usd ?? 0).toFixed(4)}`}
           />
           <Stat
             label="Failed (24h)"
-            value={String(metrics.failed)}
-            hint={`${metrics.awaiting_review} awaiting review`}
+            value={String(metrics.failed ?? 0)}
+            hint={`${metrics.awaiting_review ?? 0} awaiting review`}
           />
         </div>
       )}
