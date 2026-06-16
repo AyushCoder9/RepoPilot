@@ -162,13 +162,14 @@ export default function ObservabilityPage() {
 
   const systemStatus = health?.status ?? "unknown";
 
-  // Build latency chart data from percentiles
+  // Build latency chart data from percentiles — guard every field defensively
+  const pct = metrics?.latency_percentiles;
   const latencyData = metrics
     ? [
-        { label: "p50", ms: metrics.latency_percentiles.p50 },
-        { label: "p95", ms: metrics.latency_percentiles.p95 },
-        { label: "p99", ms: metrics.latency_percentiles.p99 },
-        { label: "mean", ms: metrics.mean_latency_ms },
+        { label: "p50", ms: pct?.p50 ?? 0 },
+        { label: "p95", ms: pct?.p95 ?? 0 },
+        { label: "p99", ms: pct?.p99 ?? 0 },
+        { label: "mean", ms: metrics?.mean_latency_ms ?? 0 },
       ]
     : [];
 
@@ -194,12 +195,12 @@ export default function ObservabilityPage() {
       {health && <HealthTiles components={health.components} />}
 
       {/* SLO stat cards */}
-      {metrics && (
+      {metrics && typeof metrics === "object" && "success_rate" in metrics && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
             label="Success rate"
-            value={fmtPct(metrics.success_rate)}
-            hint={`${metrics.completed}/${metrics.total_runs} runs`}
+            value={fmtPct(metrics.success_rate ?? 0)}
+            hint={`${metrics.completed ?? 0}/${metrics.total_runs ?? 0} runs`}
           />
           <Stat
             label="p95 latency"
