@@ -62,14 +62,33 @@ export default function ReposPage() {
 
   return (
     <div className="fade-up space-y-6">
-      <h1 className="font-display text-xl font-semibold tracking-tight">
-        Repositories
-      </h1>
+      <div className="flex items-center justify-between">
+        <h1 className="font-display text-xl font-semibold tracking-tight">
+          Repositories
+        </h1>
+        <a
+          href="https://github.com/apps/repopilot-gh/installations/new"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="rounded-md border border-hairline px-3 py-1.5 text-xs text-ink-dim transition-colors hover:border-ink-faint hover:text-ink"
+        >
+          + Manage GitHub access
+        </a>
+      </div>
       {repos.length === 0 ? (
         <Empty
           title="No repos connected"
           body="Install the GitHub App on a repository and it will appear here."
-        />
+        >
+          <a
+            href="https://github.com/apps/repopilot-gh/installations/new"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-4 inline-block rounded-md bg-accent px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-accent-dim"
+          >
+            Install GitHub App →
+          </a>
+        </Empty>
       ) : (
         <div className="space-y-4">
           {repos.map((repo) => (

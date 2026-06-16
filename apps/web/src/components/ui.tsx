@@ -90,11 +90,20 @@ export function StatusDot({ status }: { status: string }) {
   );
 }
 
-export function Empty({ title, body }: { title: string; body: string }) {
+export function Empty({
+  title,
+  body,
+  children,
+}: {
+  title: string;
+  body: string;
+  children?: ReactNode;
+}) {
   return (
     <div className="rounded-lg border border-dashed border-hairline px-6 py-16 text-center">
       <p className="text-sm font-medium text-ink">{title}</p>
       <p className="mx-auto mt-1 max-w-sm text-sm text-ink-dim">{body}</p>
+      {children}
     </div>
   );
 }
