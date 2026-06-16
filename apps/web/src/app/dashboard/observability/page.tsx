@@ -5,6 +5,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -315,7 +316,7 @@ export default function ObservabilityPage() {
                       { fill: "#f59e0b" },
                       { fill: "#ff5c5c" },
                     ].map((entry, index) => (
-                      <rect key={index} fill={entry.fill} />
+                      <Cell key={index} fill={entry.fill} />
                     ))}
                   </Bar>
                 </BarChart>

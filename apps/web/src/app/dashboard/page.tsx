@@ -34,7 +34,7 @@ export default async function OverviewPage() {
         {data.pending_actions > 0 ? (
           <Link
             href="/dashboard/inbox"
-            className="rounded-md bg-accent px-3 py-1.5 text-sm text-white transition-colors hover:bg-accent-dim"
+            className="rounded-md bg-accent px-3 py-1.5 text-sm text-black transition-colors hover:bg-accent-dim"
           >
             {data.pending_actions} pending action
             {data.pending_actions === 1 ? "" : "s"} →

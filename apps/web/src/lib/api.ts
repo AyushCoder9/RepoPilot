@@ -2,12 +2,20 @@
 // client components go through /api/proxy/* instead. Server components call
 // this directly and must present the internal key the gate expects.
 
+import { auth } from "@/auth";
+
 const API_URL = process.env.API_URL ?? "http://localhost:8000";
 const INTERNAL_KEY = process.env.INTERNAL_API_KEY ?? "";
 
 async function get<T>(path: string): Promise<T> {
   const headers: Record<string, string> = {};
   if (INTERNAL_KEY) headers["x-internal-key"] = INTERNAL_KEY;
+  try {
+    const session = await auth();
+    if (session?.user?.login) headers["x-user-login"] = session.user.login;
+  } catch {
+    // not in a session context (e.g. local dev without auth configured)
+  }
   const res = await fetch(`${API_URL}${path}`, { cache: "no-store", headers });
   if (!res.ok) throw new Error(`API ${path} → ${res.status}`);
   return res.json() as Promise<T>;
