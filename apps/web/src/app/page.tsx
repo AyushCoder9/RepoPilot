@@ -187,9 +187,7 @@ export default function Landing() {
             className="mt-9 flex flex-wrap items-center gap-3"
           >
             <Button asChild>
-              <a href={INSTALL_URL} target="_blank" rel="noreferrer">
-                Install the GitHub App
-              </a>
+              <a href={INSTALL_URL}>Install the GitHub App</a>
             </Button>
             <Button asChild variant="outline">
               <a href="/demo">▶ watch a real triage</a>

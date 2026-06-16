@@ -62,8 +62,6 @@ export default function SettingsPage() {
           </div>
           <a
             href={INSTALL_URL}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex items-center gap-2 rounded-md bg-accent px-4 py-2 font-mono text-sm font-medium text-black transition-colors hover:bg-accent/90"
           >
             Manage GitHub access →

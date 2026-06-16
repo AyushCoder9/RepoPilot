@@ -110,8 +110,6 @@ export function Navbar() {
                     <DropdownMenu.Item asChild>
                       <a
                         href={INSTALL_URL}
-                        target="_blank"
-                        rel="noreferrer"
                         className="flex cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-ink-dim outline-none data-[highlighted]:bg-lime/10 data-[highlighted]:text-lime"
                       >
                         + Manage repos

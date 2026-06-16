@@ -108,7 +108,7 @@ export function CommandPalette() {
             icon={<Download size={15} />}
             onSelect={() => {
               setOpen(false);
-              window.open(INSTALL_URL, "_blank");
+              window.location.href = INSTALL_URL;
             }}
           >
             Install the GitHub App

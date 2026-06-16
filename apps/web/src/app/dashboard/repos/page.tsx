@@ -68,8 +68,6 @@ export default function ReposPage() {
         </h1>
         <a
           href="https://github.com/apps/repopilot-gh/installations/new"
-          target="_blank"
-          rel="noopener noreferrer"
           className="rounded-md border border-hairline px-3 py-1.5 text-xs text-ink-dim transition-colors hover:border-ink-faint hover:text-ink"
         >
           + Manage GitHub access
@@ -82,8 +80,6 @@ export default function ReposPage() {
         >
           <a
             href="https://github.com/apps/repopilot-gh/installations/new"
-            target="_blank"
-            rel="noopener noreferrer"
             className="mt-4 inline-block rounded-md bg-accent px-4 py-2 text-sm font-medium text-black transition-colors hover:bg-accent-dim"
           >
             Install GitHub App →
